@@ -3,13 +3,10 @@
 Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
-### Added
-- `gold.walk_sessions`: one row per walk per device (session window on capture time, 5 second gap) with duration from the robot clock, straight line displacement, fall frames, hottest servo and lowest voltage
-### Fixed
-- Gold no longer stalls on a live stream: the v0.2.0 Silver dedupe split the stream and unioned it back, which gave the rarely used branch its own watermark and held back every Gold window until an unparseable line arrived. Silver now dedupes once, giving rows with no robot clock a key from their envelope (`seq`, `captured_at`). Reset the Silver and Gold checkpoints once when upgrading (see RUNBOOK)
 
 ## [0.2.0] - 2026-12-14
 ### Added
+- `gold.walk_sessions`: one row per walk per device (session window on capture time, 5 second gap) with duration from the robot clock, straight line displacement, fall frames, hottest servo and lowest voltage
 - Twin publisher (`twin/twin_publisher.py`, `make twin`): replays a recorded MuJoCo rollout as `robot.state` frames in the `robotctl monitor --json` format, documented in `docs/TWIN.md`
 - Kafka sink in the edge publisher for Microsoft Fabric Eventstream, Azure Event Hubs and local Kafka, with the same store and forward spool, plus `--env-file`
 - Fabric setup: Eventstream with Eventhouse and Bronze lakehouse destinations, dev, test and prod workspaces with a deployment pipeline
@@ -33,7 +30,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semant
 - Architecture docs (C4), ADRs 0001 to 0005, runbook, contributing and security guides
 - Issue and pull request templates, CODEOWNERS, Dependabot
 ### Fixed
-- Silver dedupe no longer collapses unparseable rows: rows with no robot clock share a null natural key, so they now bypass the dedupe and all stay in Silver as the data contract says (`dedupe_robot_state` in `normalize.py`, used by the streaming job and UAT, with a new UAT gate)
+- Silver dedupe no longer collapses unparseable rows: rows with no robot clock shared a null natural key, so they now get a key from their envelope (`seq`, `captured_at`) and every unparseable line stays in Silver as the data contract says, while a redelivered envelope is still dropped once (`dedupe_robot_state` in `normalize.py`, used by the streaming job and UAT, with a UAT gate and Spark regression tests in a new QA job). Reset the Silver and Gold checkpoints once when upgrading a local stack (see RUNBOOK)
 
 ## [0.1.0] - 2026-12-06
 ### Added
