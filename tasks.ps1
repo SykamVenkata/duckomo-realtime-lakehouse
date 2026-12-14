@@ -8,6 +8,7 @@
     test     run unit and contract tests
     check    lint and test, the same gate QA runs on pull requests
     sim      short seeded simulator run through the edge publisher, envelopes on stdout
+    uat      the uat workflow run locally (needs Git Bash): seeded faulty session to Bronze plus report
     up       start the local stack
     inspect  print row counts and samples from the lake
     logs     follow Spark logs
@@ -40,6 +41,11 @@ switch ($Task) {
     "sim"     {
         & $venvPython simulator\duck_simulator.py --seed 42 --count 50 --no-realtime |
             & $venvPython edge\edge_publisher.py --sink stdout --source duck_simulator
+    }
+    "uat"     {
+        $env:FRAMES = "6000"; $env:SEED = "2026"; $env:FAULT_RATE = "0.01"; $env:SPARK = "false"
+        $env:PYTHON = ".venv/Scripts/python.exe"  # forward slashes, bash runs the script
+        bash scripts/uat.sh
     }
     "up"      { docker compose up -d --build }
     "inspect" { docker compose run --rm inspect }

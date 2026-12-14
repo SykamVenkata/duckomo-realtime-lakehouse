@@ -22,3 +22,7 @@ venv/
 .coverage
 coverage.xml
 htmlcov/
+
+# UAT run output (make uat, scripts/uat.sh)
+uat/
+uat-report/

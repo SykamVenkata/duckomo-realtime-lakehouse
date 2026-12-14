@@ -1,0 +1,76 @@
+# UAT environment: a staging run of the full simulator to Bronze path, started by hand
+# from the Actions tab (Run workflow). Nothing is deployed and no secrets are used.
+# Narendra reads the uploaded report and signs off with docs/UAT_CHECKLIST.md.
+name: uat
+
+on:
+  workflow_dispatch:
+    inputs:
+      frames:
+        description: Frames to simulate (36000 is one hour at 10 Hz)
+        type: number
+        default: 36000
+      seed:
+        description: Simulator seed, so a run can be repeated exactly
+        type: number
+        default: 2026
+      fault_rate:
+        description: Probability of each injected fault per frame
+        type: string
+        default: "0.01"
+      spark:
+        description: Also run streaming/normalize.py over Bronze in batch Spark
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uat
+  cancel-in-progress: false
+
+jobs:
+  uat:
+    name: UAT simulator to Bronze run
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FRAMES: ${{ inputs.frames }}
+      SEED: ${{ inputs.seed }}
+      FAULT_RATE: ${{ inputs.fault_rate }}
+      HZ: "10"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+
+      - uses: actions/setup-java@v4
+        if: inputs.spark
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install pyspark for the Silver check
+        if: inputs.spark
+        run: pip install -r qa/requirements-uat.txt
+
+      - name: Simulator to Bronze run, contract check, Silver check and report
+        # scripts/uat.sh is the same script `make uat` runs locally.
+        env:
+          SPARK: ${{ inputs.spark }}
+        run: bash scripts/uat.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: uat-report-${{ github.run_number }}
+          path: |
+            uat-report/
+            uat/contract.json
+            uat/silver.json
+            uat/bronze-sample.jsonl
+          if-no-files-found: warn
+          retention-days: 30

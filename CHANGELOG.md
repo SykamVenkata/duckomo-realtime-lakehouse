@@ -11,6 +11,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semant
 - `docs/ENVIRONMENTS.md` describing the dev, QA, UAT and prod environments
 - QA workflow on every pull request: lint, unit tests with coverage, seeded simulator smoke runs validated against the data contract, and a `robotctl monitor --json` format test, behind one required `QA passed` check
 - `qa/frame_contract.py`, a Spark free validator for native frames and Bronze envelopes that separates expected quality issues from contract violations
+- Manual `uat` workflow and `make uat`: a long seeded simulator session with faults to Bronze, the streaming normalizer run over Bronze in batch Spark, and a pass or fail report uploaded as an artifact
+- `docs/UAT_CHECKLIST.md` with the sign off steps
 ### Changed
 - `.env.example` lists every setting the services read, with placeholders only
 - Project name in docs is now Duckomo (identifiers such as MQTT topics are unchanged)
