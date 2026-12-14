@@ -1,6 +1,6 @@
 # Duckomo task runner for macOS and Linux (Windows: use .\tasks.ps1)
 # One command setup from a clean clone: make install
-.PHONY: help install setup lint format test check sim up inspect logs down clean
+.PHONY: help install setup lint format test check sim uat up inspect logs down clean
 
 PYTHON ?= python3
 VENV := .venv
@@ -11,6 +11,13 @@ SIM_COUNT ?= 50
 SIM_SEED ?= 42
 SIM_FAULT_RATE ?= 0.002
 
+# UAT run settings for `make uat`; the uat workflow defaults to 36000 frames with Spark on.
+# UAT_SPARK=true needs Java and: .venv/bin/pip install -r qa/requirements-uat.txt
+UAT_FRAMES ?= 6000
+UAT_SEED ?= 2026
+UAT_FAULT_RATE ?= 0.01
+UAT_SPARK ?= false
+
 help:
 	@echo "install  create .venv, install dev tools and pre-commit hooks (setup is an alias)"
 	@echo "lint     run every pre-commit check on all files"
@@ -18,6 +25,7 @@ help:
 	@echo "test     run unit and contract tests"
 	@echo "check    lint and test, the same gate QA runs on pull requests"
 	@echo "sim      short seeded simulator run through the edge publisher, envelopes on stdout"
+	@echo "uat      the uat workflow run locally: seeded faulty session to Bronze plus report in uat-report/"
 	@echo "up       start the local Docker stack"
 	@echo "inspect  print row counts and samples from the lake"
 	@echo "logs     follow Spark logs"
@@ -47,6 +55,9 @@ check: lint test
 sim:
 	$(PY) simulator/duck_simulator.py --seed $(SIM_SEED) --count $(SIM_COUNT) --fault-rate $(SIM_FAULT_RATE) --no-realtime \
 		| $(PY) edge/edge_publisher.py --sink stdout --source duck_simulator
+
+uat:
+	FRAMES=$(UAT_FRAMES) SEED=$(UAT_SEED) FAULT_RATE=$(UAT_FAULT_RATE) SPARK=$(UAT_SPARK) PYTHON=$(PY) bash scripts/uat.sh
 
 up:
 	docker compose up -d --build
