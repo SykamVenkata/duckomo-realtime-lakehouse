@@ -9,6 +9,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semant
 - Digital twin: walking policy trained with Hiwonder wonderduck_rl and replayed in the browser viewer
 - One command dev setup: `install`, `format`, `check` and `sim` targets in the Makefile and `tasks.ps1`
 - `docs/ENVIRONMENTS.md` describing the dev, QA, UAT and prod environments
+- QA workflow on every pull request: lint, unit tests with coverage, seeded simulator smoke runs validated against the data contract, and a `robotctl monitor --json` format test, behind one required `QA passed` check
+- `qa/frame_contract.py`, a Spark free validator for native frames and Bronze envelopes that separates expected quality issues from contract violations
 ### Changed
 - `.env.example` lists every setting the services read, with placeholders only
 - Project name in docs is now Duckomo (identifiers such as MQTT topics are unchanged)

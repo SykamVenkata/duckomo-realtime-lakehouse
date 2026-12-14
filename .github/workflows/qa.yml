@@ -1,0 +1,104 @@
+# QA environment: automated checks on every pull request. Nothing is deployed and no
+# secrets are used, so it is safe for pull requests from forks.
+# Make the "QA passed" check required on main (see docs/ENVIRONMENTS.md).
+name: QA
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+      - uses: pre-commit/action@v3.0.1
+
+  unit:
+    name: Unit tests with coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - name: Run tests with coverage
+        run: pytest --cov --cov-report=term --cov-report=xml:coverage.xml
+      - name: Coverage summary
+        if: always()
+        run: |
+          if [ -f coverage.xml ]; then
+            rate=$(python -c "import xml.etree.ElementTree as E; print(round(float(E.parse('coverage.xml').getroot().get('line-rate'))*100, 1))")
+            echo "Line coverage: ${rate}%" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage
+          path: coverage.xml
+          if-no-files-found: ignore
+          retention-days: 14
+
+  smoke:
+    name: Simulator smoke run against the data contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SEED: "42"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - name: Clean seeded run must match the contract exactly
+        run: |
+          python simulator/duck_simulator.py --seed "$SEED" --count 600 --fault-rate 0 --no-realtime > clean.jsonl
+          python qa/frame_contract.py clean.jsonl --expect-lines 600 --max-violations 0 --report smoke-clean.json
+          python -c "import json,sys; s=json.load(open('smoke-clean.json')); sys.exit(1 if s['quality_issues'] else 0)"
+      - name: Faulty seeded run through the edge publisher must flag faults and keep the contract
+        run: |
+          python simulator/duck_simulator.py --seed "$SEED" --count 3000 --fault-rate 0.02 --no-realtime \
+            | python edge/edge_publisher.py --sink stdout --source duck_simulator > bronze.jsonl
+          python qa/frame_contract.py bronze.jsonl --envelopes --max-violations 0 --require-faults --report smoke-faults.json
+      - name: robotctl monitor --json format on every frame
+        run: pytest tests/test_monitor_format.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-reports
+          path: smoke-*.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  qa:
+    # Single required check for branch protection, so job names can change without
+    # touching the repo settings.
+    name: QA passed
+    if: always()
+    needs: [lint, unit, smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every QA job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          for r in $RESULTS; do [ "$r" = "success" ] || exit 1; done
