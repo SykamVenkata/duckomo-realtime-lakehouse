@@ -30,9 +30,12 @@ import sys
 import tempfile
 import threading
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 ENVELOPE_VERSION = "1"
+# The edge publisher runs on the robot's own Python, which may be older than the 3.12 used
+# elsewhere, so it sticks to the standard library and Python 3.8 syntax.
+UTC = timezone.utc  # noqa: UP017
 
 
 def utc_now():

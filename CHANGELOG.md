@@ -4,8 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semant
 
 ## [Unreleased]
 ### Added
+- Robot day one kit: `qa/robot_preflight.py` checks a first capture of `robotctl monitor --json` (contract, frame rate, clock, unknown firmware fields, missing optional blocks, temperature and voltage ranges) and says READY or NOT READY; `edge/robot/duckomo-edge.service` runs the edge publisher on the robot with a persistent spool; `docs/ROBOT_DAY_ONE.md` is the step by step plan
 - `edge_publisher.py --event-time robot` (or `EDGE_EVENT_TIME=robot`): for replays and backfills pushed faster than real time, `captured_at` follows the robot clock from a wall clock anchor, so Gold windows and walk sessions stay correct. Wall clock stays the default for the live robot
 - UAT now measures `gold.walk_sessions` (count, walks with a fall, average and longest walk, displacement) with a gate that walks are built; `make twin` replays with robot clock time
+### Changed
+- The edge publisher runs on Python 3.8 or newer, since it runs on the robot's own Python
 
 ## [0.2.0] - 2026-12-14
 ### Added
