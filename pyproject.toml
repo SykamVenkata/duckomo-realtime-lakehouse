@@ -24,7 +24,7 @@ testpaths = ["tests"]
 addopts = "-q"
 
 [tool.coverage.run]
-source = ["simulator", "edge", "qa"]
+source = ["simulator", "edge", "qa", "scripts"]
 # Needs pyspark and Java; it runs in the uat workflow, not in unit tests.
 omit = ["qa/bronze_to_silver_check.py"]
 
