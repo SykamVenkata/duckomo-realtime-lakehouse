@@ -17,7 +17,7 @@ extend-exclude = ["data"]
 select = ["E", "W", "F", "I", "B", "UP", "SIM"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["normalize", "duck_simulator", "edge_publisher", "frame_contract", "twin_publisher"]
+known-first-party = ["servo_health_daily", "normalize", "duck_simulator", "edge_publisher", "frame_contract", "twin_publisher"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

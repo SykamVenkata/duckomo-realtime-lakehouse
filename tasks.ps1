@@ -11,6 +11,7 @@
     uat      the uat workflow run locally (needs Git Bash): seeded faulty session to Bronze plus report
     up       start the local stack
     inspect  print row counts and samples from the lake
+    servo-health  daily batch: silver servo readings to gold.servo_health_daily
     logs     follow Spark logs
     down     stop the local stack (data is kept)
     clean    stop the stack and delete local lake data
@@ -49,6 +50,7 @@ switch ($Task) {
     }
     "up"      { docker compose up -d --build }
     "inspect" { docker compose run --rm inspect }
+    "servo-health" { docker compose run --rm servo-health }
     "logs"    { docker compose logs -f spark }
     "down"    { docker compose down }
     "clean"   {

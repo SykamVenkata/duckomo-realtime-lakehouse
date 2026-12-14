@@ -3,6 +3,8 @@
 Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- `gold.servo_health_daily`: daily batch job (`streaming/servo_health_daily.py`, `make servo-health`) with temperature, current, tracking error, load and moving share per device, joint and day, plus drift against the previous 7 days; it overwrites only the recomputed days, so reruns and backfills are safe, and the end to end smoke test runs it
 
 ## [0.2.0] - 2026-12-14
 ### Added

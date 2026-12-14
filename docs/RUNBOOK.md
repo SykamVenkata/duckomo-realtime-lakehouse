@@ -22,6 +22,7 @@ End of day: stop the stack, quit Docker Desktop, then `wsl --shutdown` to free m
 | Edge to MQTT | `docker compose logs --tail 5 duck-sim` | no `spooling` messages |
 | MQTT to Kafka | `docker compose logs --tail 5 bridge` | `Forwarded N messages` keeps growing |
 | Kafka to Delta | `.\tasks.ps1 inspect` | row counts grow between runs |
+| Servo health | `.\tasks.ps1 servo-health` | prints `wrote N rows`; run daily or after a backfill (`DAYS=30` to backfill a month) |
 
 ## Common problems
 
