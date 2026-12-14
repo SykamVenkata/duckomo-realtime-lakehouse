@@ -1,14 +1,52 @@
 # Duckomo task runner for macOS and Linux (Windows: use .\tasks.ps1)
-.PHONY: setup lint test up inspect logs down clean
+# One command setup from a clean clone: make install
+.PHONY: help install setup lint format test check sim up inspect logs down clean
 
-setup:
-	python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt && .venv/bin/pre-commit install
+PYTHON ?= python3
+VENV := .venv
+PY := $(VENV)/bin/python
+
+# Simulator defaults for `make sim`; override like: make sim SIM_COUNT=600 SIM_SEED=7
+SIM_COUNT ?= 50
+SIM_SEED ?= 42
+SIM_FAULT_RATE ?= 0.002
+
+help:
+	@echo "install  create .venv, install dev tools and pre-commit hooks (setup is an alias)"
+	@echo "lint     run every pre-commit check on all files"
+	@echo "format   apply ruff fixes and formatting"
+	@echo "test     run unit and contract tests"
+	@echo "check    lint and test, the same gate QA runs on pull requests"
+	@echo "sim      short seeded simulator run through the edge publisher, envelopes on stdout"
+	@echo "up       start the local Docker stack"
+	@echo "inspect  print row counts and samples from the lake"
+	@echo "logs     follow Spark logs"
+	@echo "down     stop the local stack (data is kept)"
+	@echo "clean    stop the stack and delete local lake data"
+
+install:
+	test -d $(VENV) || $(PYTHON) -m venv $(VENV)
+	$(PY) -m pip install --upgrade pip
+	$(PY) -m pip install -r requirements-dev.txt
+	$(PY) -m pre_commit install
+
+setup: install
 
 lint:
-	.venv/bin/pre-commit run --all-files
+	$(PY) -m pre_commit run --all-files
+
+format:
+	$(PY) -m ruff check --fix .
+	$(PY) -m ruff format .
 
 test:
-	.venv/bin/pytest
+	$(PY) -m pytest
+
+check: lint test
+
+sim:
+	$(PY) simulator/duck_simulator.py --seed $(SIM_SEED) --count $(SIM_COUNT) --fault-rate $(SIM_FAULT_RATE) --no-realtime \
+		| $(PY) edge/edge_publisher.py --sink stdout --source duck_simulator
 
 up:
 	docker compose up -d --build

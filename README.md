@@ -78,6 +78,7 @@ While the physical duck is on its way, Duckomo™ learns in simulation. The walk
 | [Data contract](docs/DATA_CONTRACT.md) | native frame, envelope v1, canonical schema, quality rules |
 | [Decision records](docs/adr/) | why MQTT, why the envelope, why Delta, why Terraform |
 | [Runbook](docs/RUNBOOK.md) | start, stop, health checks, troubleshooting, recovery |
+| [Environments](docs/ENVIRONMENTS.md) | dev, QA, UAT and prod: where each runs and how work is promoted |
 | [Roadmap](docs/ROADMAP.md) | phases, data products, content plan |
 | [Contributing](CONTRIBUTING.md) | setup, branching, commits, pull requests |
 

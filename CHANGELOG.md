@@ -7,7 +7,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semant
 - Kafka sink in the edge publisher for Microsoft Fabric Eventstream, Azure Event Hubs and local Kafka, with the same store and forward spool, plus `--env-file`
 - Fabric setup: Eventstream with Eventhouse and Bronze lakehouse destinations, dev, test and prod workspaces with a deployment pipeline
 - Digital twin: walking policy trained with Hiwonder wonderduck_rl and replayed in the browser viewer
+- One command dev setup: `install`, `format`, `check` and `sim` targets in the Makefile and `tasks.ps1`
+- `docs/ENVIRONMENTS.md` describing the dev, QA, UAT and prod environments
 ### Changed
+- `.env.example` lists every setting the services read, with placeholders only
 - Project name in docs is now Duckomo (identifiers such as MQTT topics are unchanged)
 - pre-commit-hooks checks run as Python modules so they work with Windows Smart App Control on
 - Engineering foundation: pre-commit (ruff, gitleaks), pinned tooling, task runners, editor and line ending config
