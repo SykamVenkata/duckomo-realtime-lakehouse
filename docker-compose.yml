@@ -75,6 +75,9 @@ services:
     volumes:
       - ./streaming:/app:ro
       - ./data:/data
+      # Downloaded Spark packages (Delta, Kafka) are kept here, so restarts and `inspect`
+      # reuse them instead of fetching from Maven Central again.
+      - ./data/ivy2:/tmp/.ivy2
     command: >
       /opt/spark/bin/spark-submit
       --conf spark.jars.ivy=/tmp/.ivy2
@@ -93,6 +96,7 @@ services:
     volumes:
       - ./streaming:/app:ro
       - ./data:/data
+      - ./data/ivy2:/tmp/.ivy2
     command: >
       /opt/spark/bin/spark-submit
       --conf spark.jars.ivy=/tmp/.ivy2

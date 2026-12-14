@@ -41,6 +41,13 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      # Spark downloads Delta and the Kafka connector from Maven Central on start. Caching
+      # them keeps the smoke test from failing when Maven Central does not respond.
+      - name: Cache Spark packages
+        uses: actions/cache@v4
+        with:
+          path: data/ivy2
+          key: spark-ivy-${{ hashFiles('docker-compose.yml') }}
       - run: bash scripts/smoke_test.sh
       - if: always()
         run: docker compose down -v
