@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "streaming"))
 
 from pyspark.sql import SparkSession  # noqa: E402
 from pyspark.sql import functions as F  # noqa: E402
+from telemetry_stream import to_walk_sessions  # noqa: E402
 
 from normalize import dedupe_robot_state, parse_envelopes, to_robot_state, to_servo_readings  # noqa: E402
 
@@ -62,6 +63,17 @@ def summarize(spark, path):
     ).first()
     rows = totals["rows"]
     silver_rows = deduped.count()
+    walks = (
+        to_walk_sessions(deduped.where("is_valid"))
+        .agg(
+            F.count("*").alias("walks"),
+            F.sum(F.col("had_fall").cast("int")).alias("walks_with_falls"),
+            F.round(F.avg("duration_s"), 1).alias("avg_duration_s"),
+            F.round(F.max("duration_s"), 1).alias("max_duration_s"),
+            F.round(F.sum("displacement_m"), 1).alias("total_displacement_m"),
+        )
+        .first()
+    )
     return {
         "bronze_rows": bronze.count(),
         "silver_rows_before_dedupe": rows,
@@ -74,6 +86,11 @@ def summarize(spark, path):
         "fall_frames": totals["fall_frames"],
         "overheat_frames": totals["overheat_frames"],
         "low_voltage_frames": totals["low_voltage_frames"],
+        "walk_sessions": walks["walks"],
+        "walks_with_falls": walks["walks_with_falls"] or 0,
+        "avg_walk_duration_s": walks["avg_duration_s"],
+        "max_walk_duration_s": walks["max_duration_s"],
+        "total_walk_displacement_m": walks["total_displacement_m"],
     }
 
 
