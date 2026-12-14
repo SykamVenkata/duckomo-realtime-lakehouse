@@ -3,6 +3,8 @@
 Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Fixed
+- Gold no longer stalls on a live stream: the v0.2.0 Silver dedupe split the stream and unioned it back, which gave the rarely used branch its own watermark and held back every Gold window until an unparseable line arrived. Silver now dedupes once, giving rows with no robot clock a key from their envelope (`seq`, `captured_at`). Reset the Silver and Gold checkpoints once when upgrading (see RUNBOOK)
 
 ## [0.2.0] - 2026-12-14
 ### Added

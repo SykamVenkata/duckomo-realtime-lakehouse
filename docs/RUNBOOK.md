@@ -38,4 +38,5 @@ End of day: stop the stack, quit Docker Desktop, then `wsl --shutdown` to free m
 ## Recovery
 
 * Spark restarts continue from checkpoints in `data/checkpoints`; nothing is reprocessed or lost.
+* After upgrading past v0.2.0, Spark cannot reuse the old Silver dedupe state (its key changed). Before the first start, delete `data/checkpoints/silver_robot_state`, `data/checkpoints/gold_device_health_1m` and `data/checkpoints/gold_alerts`; Bronze is untouched and Silver continues from new data.
 * To rebuild Silver and Gold from Bronze after a logic fix, stop the stack, delete `data/lake/silver`, `data/lake/gold` and the matching folders in `data/checkpoints`, then start again.
