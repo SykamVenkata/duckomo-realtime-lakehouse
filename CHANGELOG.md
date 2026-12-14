@@ -3,6 +3,8 @@
 Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.2.0] - 2026-12-14
 ### Added
 - Twin publisher (`twin/twin_publisher.py`, `make twin`): replays a recorded MuJoCo rollout as `robot.state` frames in the `robotctl monitor --json` format, documented in `docs/TWIN.md`
 - Kafka sink in the edge publisher for Microsoft Fabric Eventstream, Azure Event Hubs and local Kafka, with the same store and forward spool, plus `--env-file`
@@ -16,8 +18,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semant
 - `docs/UAT_CHECKLIST.md` with the sign off steps
 - Release workflow on `v*` tags: verifies the tag is on `main`, runs the tests, builds notes from CHANGELOG.md and creates a draft GitHub release behind the `prod` environment
 - Release steps and the repo settings to switch on (main ruleset, required `QA passed` check, `prod` environment with a required reviewer, tag ruleset) in `docs/ENVIRONMENTS.md`
-### Fixed
-- Silver dedupe no longer collapses unparseable rows: rows with no robot clock share a null natural key, so they now bypass the dedupe and all stay in Silver as the data contract says (`dedupe_robot_state` in `normalize.py`, used by the streaming job and UAT, with a new UAT gate)
 ### Changed
 - CI no longer repeats lint and tests on pull requests (QA runs them); it keeps the end to end smoke test on pull requests and runs everything on `main`
 - Spark packages are cached in `data/ivy2`, shared by the `spark` and `inspect` services and cached in CI, so restarts, `inspect` and the end to end smoke test no longer download them from Maven Central every time
@@ -28,6 +28,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semant
 - CI: lint, unit and contract tests, end to end smoke test
 - Architecture docs (C4), ADRs 0001 to 0005, runbook, contributing and security guides
 - Issue and pull request templates, CODEOWNERS, Dependabot
+### Fixed
+- Silver dedupe no longer collapses unparseable rows: rows with no robot clock share a null natural key, so they now bypass the dedupe and all stay in Silver as the data contract says (`dedupe_robot_state` in `normalize.py`, used by the streaming job and UAT, with a new UAT gate)
 
 ## [0.1.0] - 2026-12-06
 ### Added
