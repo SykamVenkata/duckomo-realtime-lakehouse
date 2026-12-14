@@ -3,6 +3,8 @@
 Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- Fabric KQL pack (`fabric/kql`, `docs/FABRIC.md`): a `RobotState()` function over `robot_telemetry_raw` with the Silver quality rules and dedupe, plus device health, alerts, walk sessions, data quality, edge sequence gaps and an Activator fall trigger, with tests that keep thresholds and quality codes in step with the Spark pipeline
 
 ## [0.2.0] - 2026-12-14
 ### Added

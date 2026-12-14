@@ -1,0 +1,15 @@
+// Duckomo: live health tiles, one row per device per minute (same as gold.device_health_1m).
+// Dashboard: time chart of max_servo_temp_c, min_supply_voltage_v and avg_loop_hz; card of fallen_frames.
+RobotState(1h)
+| where is_valid and captured_at > ago(30m)
+| summarize frames = count(),
+            walking_frames = countif(cmd_vx_m_s > 0),
+            fallen_frames = countif(fallen),
+            max_tilt_deg = round(max(max_of(abs(roll_deg), abs(pitch_deg))), 1),
+            max_servo_temp_c = max(max_servo_temp_c),
+            min_supply_voltage_v = round(min(supply_voltage_v), 2),
+            avg_total_current_ma = round(avg(total_current_ma), 0),
+            avg_loop_hz = round(avg(loop_hz), 2),
+            loop_missed = max(loop_missed_total) - min(loop_missed_total)
+  by device_id, window_start = bin(captured_at, 1m)
+| order by window_start desc

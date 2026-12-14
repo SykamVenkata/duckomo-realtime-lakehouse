@@ -1,0 +1,7 @@
+// Duckomo: frames per quality issue, per device and hour (codes from docs/DATA_CONTRACT.md).
+// "none" counts clean frames. Use as a stacked column chart on the dashboard.
+RobotState(1d)
+| extend issues = iff(array_length(dq_issues) == 0, dynamic(["none"]), dq_issues)
+| mv-expand issue = issues to typeof(string)
+| summarize frames = count() by device_id, hour = bin(captured_at, 1h), issue
+| order by hour desc, issue asc

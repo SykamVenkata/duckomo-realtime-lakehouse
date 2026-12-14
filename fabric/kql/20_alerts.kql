@@ -1,0 +1,28 @@
+// Duckomo: alerts per device, type and minute, with the same rules and thresholds as gold.alerts
+// in streaming/telemetry_stream.py (keep the three numbers below in step with it):
+//   TILT_WARN_DEG = 45.0, OVERHEAT_C = 65.0, LOW_VOLTAGE_V = 7.0
+// LOOP_OVERRUN (control loop missed ticks increased) is from the roadmap and exists only here so far.
+let tilt_warn_deg = 45.0;
+let overheat_c = 65.0;
+let low_voltage_v = 7.0;
+RobotState(1h)
+| where is_valid and captured_at > ago(1h)
+| order by device_id asc, captured_at asc
+| extend prev_missed = iff(prev(device_id) == device_id, prev(loop_missed_total), long(null))
+| extend tilt = max_of(abs(roll_deg), abs(pitch_deg))
+| extend alert_types = set_difference(pack_array(
+      iff(fallen, "FALL_DETECTED", ""),
+      iff(not(fallen) and tilt > tilt_warn_deg, "TILT_WARNING", ""),
+      iff(max_servo_temp_c > overheat_c, "SERVO_OVERHEAT", ""),
+      iff(supply_voltage_v < low_voltage_v, "LOW_VOLTAGE", ""),
+      iff(loop_missed_total > prev_missed, "LOOP_OVERRUN", "")
+  ), dynamic([""]))
+| mv-expand alert_type = alert_types to typeof(string)
+| extend metric = case(alert_type == "SERVO_OVERHEAT", max_servo_temp_c,
+                       alert_type == "LOW_VOLTAGE", supply_voltage_v,
+                       alert_type == "LOOP_OVERRUN", todouble(loop_missed_total),
+                       tilt)
+| summarize first_seen = min(captured_at), last_seen = max(captured_at), frames = count(),
+            peak_value = round(max(metric), 2), min_value = round(min(metric), 2)
+  by device_id, alert_type, window_start = bin(captured_at, 1m)
+| order by window_start desc, alert_type asc

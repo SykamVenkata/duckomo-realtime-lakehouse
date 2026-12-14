@@ -1,0 +1,13 @@
+// Duckomo: envelopes lost on the edge before they reached the broker, per device and hour.
+// The edge publisher numbers every envelope (seq), so a jump of more than one is a loss.
+// seq restarts at 1 when the edge publisher restarts; those restarts are counted separately.
+robot_telemetry_raw
+| where ingestion_time() > ago(1d)
+| extend captured_at = todatetime(captured_at), seq = tolong(seq), device_id = tostring(device_id)
+| order by device_id asc, captured_at asc, seq asc
+| extend prev_seq = iff(prev(device_id) == device_id, prev(seq), long(null))
+| extend lost = iff(isnotnull(prev_seq) and seq > prev_seq + 1, seq - prev_seq - 1, 0),
+         restart = isnotnull(prev_seq) and seq < prev_seq
+| summarize envelopes = count(), lost_on_edge = sum(lost), edge_restarts = countif(restart)
+  by device_id, hour = bin(captured_at, 1h)
+| order by hour desc
