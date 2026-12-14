@@ -29,7 +29,7 @@ End of day: stop the stack, quit Docker Desktop, then `wsl --shutdown` to free m
 |---|---|---|
 | `docker` not recognized | Docker Desktop not installed or not started | install, open Docker Desktop, wait for Engine running |
 | Gold tables empty | under 4 minutes since start (watermark plus window) | wait, then inspect again |
-| Spark exits on start | package download blocked | check internet, `docker compose logs spark` |
+| Spark exits on start with `unresolved dependency` | Maven Central did not respond to the package download | Spark restarts and retries on its own; once a download succeeds the packages stay in `data/ivy2` and are reused. Check internet and `docker compose logs spark` |
 | `inspect` says not created yet | Spark still starting | wait one minute |
 | Bridge restarting | Kafka not healthy yet | it retries; check `docker compose ps` |
 | Strange config errors after editing on Windows | CRLF line endings | `.gitattributes` enforces LF; re-checkout the file |
