@@ -226,6 +226,22 @@ def to_robot_state(env: DataFrame) -> DataFrame:
     )
 
 
+def dedupe_robot_state(robot_state: DataFrame) -> DataFrame:
+    """Drop repeated frames on the natural key (device_id, robot_t_ns), keeping every unparseable row.
+
+    A repeated frame carries the same robot clock, so the natural key finds it. Rows with no
+    robot clock (unparseable lines) have a null key, and Spark treats all null keys as equal,
+    so deduplicating them would collapse every unparseable row into one. The data contract
+    keeps those rows in Silver, so they bypass the dedupe. On a stream this uses the
+    watermark set on captured_at; on a batch DataFrame (UAT, tests) it is a plain dropDuplicates.
+    """
+    key = ["device_id", "robot_t_ns"]
+    keyed = robot_state.where(F.col("robot_t_ns").isNotNull())
+    keyed = keyed.dropDuplicatesWithinWatermark(key) if robot_state.isStreaming else keyed.dropDuplicates(key)
+    unkeyed = robot_state.where(F.col("robot_t_ns").isNull())
+    return keyed.unionByName(unkeyed)
+
+
 def to_servo_readings(env: DataFrame) -> DataFrame:
     """Parsed envelopes -> silver.servo_readings (one row per joint per frame)."""
     p = F.col("payload.params")

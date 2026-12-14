@@ -15,6 +15,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semant
 - `docs/UAT_CHECKLIST.md` with the sign off steps
 - Release workflow on `v*` tags: verifies the tag is on `main`, runs the tests, builds notes from CHANGELOG.md and creates a draft GitHub release behind the `prod` environment
 - Release steps and the repo settings to switch on (main ruleset, required `QA passed` check, `prod` environment with a required reviewer, tag ruleset) in `docs/ENVIRONMENTS.md`
+### Fixed
+- Silver dedupe no longer collapses unparseable rows: rows with no robot clock share a null natural key, so they now bypass the dedupe and all stay in Silver as the data contract says (`dedupe_robot_state` in `normalize.py`, used by the streaming job and UAT, with a new UAT gate)
 ### Changed
 - `.env.example` lists every setting the services read, with placeholders only
 - Project name in docs is now Duckomo (identifiers such as MQTT topics are unchanged)

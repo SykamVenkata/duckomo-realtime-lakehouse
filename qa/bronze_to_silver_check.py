@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "streaming"))
 from pyspark.sql import SparkSession  # noqa: E402
 from pyspark.sql import functions as F  # noqa: E402
 
-from normalize import parse_envelopes, to_robot_state, to_servo_readings  # noqa: E402
+from normalize import dedupe_robot_state, parse_envelopes, to_robot_state, to_servo_readings  # noqa: E402
 
 # Same thresholds as the Gold alert rules in streaming/telemetry_stream.py
 OVERHEAT_C = 65.0
@@ -45,7 +45,7 @@ def summarize(spark, path):
     bronze = bronze_from_jsonl(spark, path).cache()
     envelopes = parse_envelopes(bronze)
     state = to_robot_state(envelopes).cache()
-    deduped = state.dropDuplicates(["device_id", "robot_t_ns"])
+    deduped = dedupe_robot_state(state)  # the same function the streaming job uses
     servo = to_servo_readings(envelopes)
 
     issues = state.select(F.explode("dq_issues").alias("issue")).groupBy("issue").count().orderBy("issue").collect()

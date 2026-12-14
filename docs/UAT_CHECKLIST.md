@@ -28,7 +28,7 @@ The report is on the run's summary page and in the `uat-report-<run number>` art
 - [ ] Sequence gaps are 0.
 - [ ] Silver: invalid rows equal the frames with quality issues in Bronze, so the normalizer and the validator agree.
 - [ ] Silver: valid frames with the fall flag and valid frames above 65 °C are both above 0 in a one hour run (the worn left knee runs hot). These feed the `FALL_DETECTED` and `SERVO_OVERHEAT` alerts.
-- [ ] Read any Note at the end of the Silver section and decide whether it blocks the release.
+- [ ] Silver: duplicates removed equal the repeated frames in Bronze, so dedupe dropped only true repeats and every unparseable row stayed in Silver.
 
 ## 4. Optional deeper checks
 

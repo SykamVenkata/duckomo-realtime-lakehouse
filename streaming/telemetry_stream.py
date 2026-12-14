@@ -16,7 +16,7 @@ import os
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 
-from normalize import parse_envelopes, to_robot_state, to_servo_readings
+from normalize import dedupe_robot_state, parse_envelopes, to_robot_state, to_servo_readings
 
 KAFKA_BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP", "kafka:9092")
 KAFKA_TOPIC = os.getenv("KAFKA_TOPIC", "robot.telemetry.raw")
@@ -75,7 +75,8 @@ def main():
     envelopes = parse_envelopes(bronze).withWatermark("captured_at", "2 minutes")
 
     # A repeated frame has the same robot clock, so (device_id, robot_t_ns) is the natural key.
-    robot_state = to_robot_state(envelopes).dropDuplicatesWithinWatermark(["device_id", "robot_t_ns"])
+    # Unparseable rows have no robot clock and are all kept (see dedupe_robot_state).
+    robot_state = dedupe_robot_state(to_robot_state(envelopes))
     write(robot_state, "silver_robot_state", "silver/robot_state")
 
     servo_readings = to_servo_readings(envelopes)

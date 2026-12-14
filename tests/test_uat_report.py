@@ -32,8 +32,8 @@ def silver(**over):
     base = {
         "bronze_rows": 1010,
         "silver_rows_before_dedupe": 1010,
-        "silver_rows": 991,
-        "duplicates_removed": 19,
+        "silver_rows": 1000,
+        "duplicates_removed": 10,
         "valid_rows": 980,
         "invalid_rows": 30,
         "dq_issues": {"imu_missing": 20, "unparseable": 10},
@@ -77,6 +77,12 @@ def test_normalizer_disagreement_fails():
     assert failed(gates(RUN, contract(), silver(invalid_rows=29))) == [
         "Normalizer and validator agree on invalid frames"
     ]
+
+
+def test_collapsed_unparseable_rows_fail():
+    # all 10 unparseable rows share a null key; collapsing them removes 9 extra rows
+    collapsed = silver(silver_rows=991, duplicates_removed=19)
+    assert failed(gates(RUN, contract(), collapsed)) == ["Dedupe removed only repeated frames"]
 
 
 def test_cli_writes_report_even_when_failing(tmp_path):
