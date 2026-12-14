@@ -4,6 +4,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semant
 
 ## [Unreleased]
 ### Added
+- Twin publisher (`twin/twin_publisher.py`, `make twin`): replays a recorded MuJoCo rollout as `robot.state` frames in the `robotctl monitor --json` format, documented in `docs/TWIN.md`
 - Kafka sink in the edge publisher for Microsoft Fabric Eventstream, Azure Event Hubs and local Kafka, with the same store and forward spool, plus `--env-file`
 - Fabric setup: Eventstream with Eventhouse and Bronze lakehouse destinations, dev, test and prod workspaces with a deployment pipeline
 - Digital twin: walking policy trained with Hiwonder wonderduck_rl and replayed in the browser viewer

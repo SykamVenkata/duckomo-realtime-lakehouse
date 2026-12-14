@@ -1,6 +1,6 @@
 # Duckomo task runner for macOS and Linux (Windows: use .\tasks.ps1)
 # One command setup from a clean clone: make install
-.PHONY: help install setup lint format test check sim uat up inspect logs down clean
+.PHONY: help install setup lint format test check sim uat twin up inspect logs down clean
 
 PYTHON ?= python3
 VENV := .venv
@@ -26,6 +26,7 @@ help:
 	@echo "check    lint and test, the same gate QA runs on pull requests"
 	@echo "sim      short seeded simulator run through the edge publisher, envelopes on stdout"
 	@echo "uat      the uat workflow run locally: seeded faulty session to Bronze plus report in uat-report/"
+	@echo "twin     replay a twin rollout through the edge publisher: make twin ROLLOUT=rollout.jsonl"
 	@echo "up       start the local Docker stack"
 	@echo "inspect  print row counts and samples from the lake"
 	@echo "logs     follow Spark logs"
@@ -58,6 +59,11 @@ sim:
 
 uat:
 	FRAMES=$(UAT_FRAMES) SEED=$(UAT_SEED) FAULT_RATE=$(UAT_FAULT_RATE) SPARK=$(UAT_SPARK) PYTHON=$(PY) bash scripts/uat.sh
+
+twin:
+	@test -n "$(ROLLOUT)" || (echo "usage: make twin ROLLOUT=path/to/rollout.jsonl" && exit 2)
+	$(PY) twin/twin_publisher.py "$(ROLLOUT)" --no-realtime \
+		| $(PY) edge/edge_publisher.py --sink stdout --source duck_twin
 
 up:
 	docker compose up -d --build
