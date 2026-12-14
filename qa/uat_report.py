@@ -61,6 +61,14 @@ def gates(run, contract, silver, require_silver=False):
                 f"{contract['frames_with_quality_issues'] + contract['frames_with_violations']}",
             )
         )
+        out.append(
+            (
+                "Dedupe removed only repeated frames",
+                silver["duplicates_removed"] == contract["duplicate_frames"],
+                f"Silver dedupe removed {silver['duplicates_removed']}, Bronze has "
+                f"{contract['duplicate_frames']} repeated frames; unparseable rows must all stay in Silver",
+            )
+        )
     return out
 
 
@@ -127,14 +135,6 @@ def render_markdown(run, contract, silver, results):
             "",
         ]
         lines += [f"* `{k}`: {v}" for k, v in silver["dq_issues"].items()] or ["* none"]
-        extra = silver["duplicates_removed"] - contract["duplicate_frames"]
-        if extra > 0:
-            lines += [
-                "",
-                f"Note: dedupe removed {extra} rows beyond the {contract['duplicate_frames']} repeated frames. "
-                "Rows with no robot clock (unparseable lines) share a null natural key and collapse into one. "
-                "Review whether Silver should keep every unparseable row, as the data contract says.",
-            ]
     else:
         lines += ["", "Silver check skipped (no Spark summary)."]
     lines += ["", "Sign off with docs/UAT_CHECKLIST.md.", ""]
