@@ -78,7 +78,7 @@ Notes: `t` and `t_ns` are robot clock values, not wall clock time. `servo_status
 | `servo_temp_out_of_range` | any temperature at or above 150 °C | excluded from Gold; bad joint dropped from servo readings |
 | `joint_count_mismatch` | joint array is not 15 long | excluded from Gold |
 | `late_arrival` | more than 5 s between capture and Kafka | informational only; still valid |
-| duplicates | same `(device_id, robot_t_ns)` | removed within a 2 minute watermark; rows with no robot clock are never deduplicated, so every unparseable row stays in Silver |
+| duplicates | same `(device_id, robot_t_ns)` | removed within a 2 minute watermark; rows with no robot clock are deduplicated on their envelope (`seq`, `captured_at`) instead, so every unparseable line stays in Silver and only a redelivered envelope is dropped |
 
 ## Changing the contract
 

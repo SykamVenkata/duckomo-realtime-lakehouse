@@ -87,12 +87,30 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  spark:
+    name: Spark tests for the normalizer
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+          cache: pip
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: pip install -r requirements-dev.txt -r qa/requirements-uat.txt
+      - name: Batch and streaming tests for streaming/normalize.py
+        run: pytest tests/test_normalize_spark.py
+
   qa:
     # Single required check for branch protection, so job names can change without
     # touching the repo settings.
     name: QA passed
     if: always()
-    needs: [lint, unit, smoke]
+    needs: [lint, unit, smoke, spark]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

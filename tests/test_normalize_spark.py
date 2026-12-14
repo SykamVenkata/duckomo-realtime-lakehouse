@@ -1,12 +1,14 @@
 """Spark tests for streaming/normalize.py.
 
 Skipped unless pyspark is installed (pip install -r qa/requirements-uat.txt, plus Java), so the
-QA unit job skips them; the uat workflow runs the same code over a full simulator session.
+QA unit job skips them and the QA Spark job runs them; the uat workflow runs the same code over a full
+simulator session.
 """
 
 import json
 import os
 import sys
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -59,3 +61,58 @@ def test_dedupe_drops_repeats_but_keeps_every_unparseable_row(spark):
     assert out.count() == 5  # one repeat dropped, all three unparseable rows kept
     assert out.where(F.col("robot_t_ns").isNull()).count() == 3
     assert out.where("is_valid").count() == 2
+
+
+def test_same_unparseable_envelope_delivered_twice_is_dropped_once(spark):
+    env = json.dumps(make_envelope("not json", "duck-01", 9))
+    df = spark.createDataFrame([(env,), (env,)], ["payload"]).select(
+        "payload",
+        F.to_timestamp(F.get_json_object("payload", "$.captured_at")).alias("kafka_ts"),
+        F.current_timestamp().alias("ingest_ts"),
+    )
+    assert dedupe_robot_state(to_robot_state(parse_envelopes(df))).count() == 1
+
+
+def test_dedupe_keeps_gold_watermark_moving_on_a_stream(spark, tmp_path):
+    """Regression: a split and union dedupe stalled every watermark based Gold output."""
+    sim = WonderDuckSim(seed=4, fault_rate=0.0)
+    first, later = tmp_path / "first", tmp_path / "in"
+    first.mkdir()
+    later.mkdir()
+
+    def write(path, start_s, count, unparseable_at=None):
+        base = datetime(2026, 12, 21, 18, 0, 0)
+        lines = []
+        for i in range(count):
+            t = base + timedelta(seconds=start_s + i)
+            raw = "garbage" if i == unparseable_at else json.dumps(sim.frame(1.0))
+            env = make_envelope(raw, "duck-01", start_s + i + 1, captured_at=t.isoformat(timespec="milliseconds") + "Z")
+            lines.append(json.dumps(env))
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    write(later / "a.jsonl", 0, 60, unparseable_at=0)  # only one unparseable line, right at the start
+    raw = spark.readStream.text(str(later))
+    bronze = raw.select(
+        F.col("value").alias("payload"),
+        F.to_timestamp(F.get_json_object("value", "$.captured_at")).alias("kafka_ts"),
+        F.current_timestamp().alias("ingest_ts"),
+    )
+    env = parse_envelopes(bronze).withWatermark("captured_at", "10 seconds")
+    valid = dedupe_robot_state(to_robot_state(env)).where("is_valid")
+    per_minute = valid.groupBy(F.window("captured_at", "10 seconds")).count()
+    q = (
+        per_minute.writeStream.format("memory")
+        .queryName("per_minute")
+        .outputMode("append")
+        .option("checkpointLocation", str(tmp_path / "ck"))
+        .start()
+    )
+    try:
+        q.processAllAvailable()
+        write(first / "b.jsonl", 300, 5)  # five minutes later
+        (first / "b.jsonl").rename(later / "b.jsonl")
+        q.processAllAvailable()
+        rows = spark.table("per_minute").count()
+    finally:
+        q.stop()
+    assert rows >= 5  # windows of the first minute were closed and emitted

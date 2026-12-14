@@ -230,16 +230,26 @@ def dedupe_robot_state(robot_state: DataFrame) -> DataFrame:
     """Drop repeated frames on the natural key (device_id, robot_t_ns), keeping every unparseable row.
 
     A repeated frame carries the same robot clock, so the natural key finds it. Rows with no
-    robot clock (unparseable lines) have a null key, and Spark treats all null keys as equal,
-    so deduplicating them would collapse every unparseable row into one. The data contract
-    keeps those rows in Silver, so they bypass the dedupe. On a stream this uses the
-    watermark set on captured_at; on a batch DataFrame (UAT, tests) it is a plain dropDuplicates.
+    robot clock (unparseable lines) would all share a null key, and Spark treats null keys as
+    equal, so they get a key of their own from the envelope instead (edge seq and capture
+    time). Each unparseable line therefore stays in Silver, while the same envelope delivered
+    twice (for example replayed from the edge spool) is still dropped once.
+
+    This is one dedupe over one stream on purpose: splitting the stream and unioning it back
+    gives each branch its own event time watermark, and the rarely used branch then holds the
+    global watermark back, which stalls every Gold aggregation downstream.
+
+    On a stream this uses the watermark set on captured_at; on a batch DataFrame (UAT, tests)
+    it is a plain dropDuplicates.
     """
-    key = ["device_id", "robot_t_ns"]
-    keyed = robot_state.where(F.col("robot_t_ns").isNotNull())
+    dedupe_key = F.coalesce(
+        F.col("robot_t_ns").cast("string"),
+        F.concat_ws(":", F.lit("unparsed"), F.col("seq").cast("string"), F.col("captured_at").cast("string")),
+    )
+    keyed = robot_state.withColumn("_dedupe_key", dedupe_key)
+    key = ["device_id", "_dedupe_key"]
     keyed = keyed.dropDuplicatesWithinWatermark(key) if robot_state.isStreaming else keyed.dropDuplicates(key)
-    unkeyed = robot_state.where(F.col("robot_t_ns").isNull())
-    return keyed.unionByName(unkeyed)
+    return keyed.drop("_dedupe_key")
 
 
 def to_servo_readings(env: DataFrame) -> DataFrame:
