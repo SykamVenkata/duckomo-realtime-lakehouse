@@ -17,14 +17,14 @@ extend-exclude = ["data"]
 select = ["E", "W", "F", "I", "B", "UP", "SIM"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["normalize", "duck_simulator", "edge_publisher", "frame_contract"]
+known-first-party = ["normalize", "duck_simulator", "edge_publisher", "frame_contract", "twin_publisher"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
 
 [tool.coverage.run]
-source = ["simulator", "edge", "qa", "scripts"]
+source = ["simulator", "edge", "qa", "scripts", "twin"]
 # Needs pyspark and Java; it runs in the uat workflow, not in unit tests.
 omit = ["qa/bronze_to_silver_check.py"]
 

@@ -68,7 +68,7 @@ The Fabric workspaces follow a dev, test and prod layout promoted through a depl
 
 ## Digital twin
 
-While the physical duck is on its way, Duckomo™ learns in simulation. The walking policy is trained with Hiwonder's open source [wonderduck_rl](https://github.com/Hiwonder/wonderduck_rl) (MuJoCo Warp, PPO): 3,000 iterations on a laptop RTX 4070, exported to ONNX and replayed in the browser viewer. Next step: a twin publisher that turns the simulated duck's joints, IMU and fall state into `robot.state` frames, so the trained gait itself feeds the lakehouse.
+While the physical duck is on its way, Duckomo™ learns in simulation. The walking policy is trained with Hiwonder's open source [wonderduck_rl](https://github.com/Hiwonder/wonderduck_rl) (MuJoCo Warp, PPO): 3,000 iterations on a laptop RTX 4070, exported to ONNX and replayed in the browser viewer. The [twin publisher](docs/TWIN.md) replays a recorded rollout of the simulated duck's joints, IMU and fall state as `robot.state` frames, so the trained gait itself feeds the lakehouse.
 
 ## Documentation
 
