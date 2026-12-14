@@ -116,3 +116,34 @@ def test_dedupe_keeps_gold_watermark_moving_on_a_stream(spark, tmp_path):
     finally:
         q.stop()
     assert rows >= 5  # windows of the first minute were closed and emitted
+
+
+def test_walk_sessions_split_on_pauses_and_count_falls(spark):
+    from telemetry_stream import to_walk_sessions
+
+    t0 = datetime(2026, 12, 21, 18, 0, 0)
+    rows = []
+
+    def add(start_s, end_s, vx, fallen=False, x0=0.0):
+        for i in range(int((end_s - start_s) * 10)):
+            t = start_s + i / 10
+            rows.append(
+                ("duck-01", t0 + timedelta(seconds=t), t, vx, 0.0, fallen, x0 + vx * (t - start_s), 0.0, 40.0, 8.1)
+            )
+
+    add(0, 10, 0.12)  # walk 1
+    add(10, 12, 0.0)  # 2 s pause, still walk 1
+    add(12, 20, 0.12, x0=1.2)
+    add(20, 22, 0.0, fallen=True, x0=2.16)  # fall inside walk 1
+    add(22, 35, 0.0)  # 13 s idle ends walk 1
+    add(35, 45, 0.12)  # walk 2
+    cols = ["device_id", "captured_at", "robot_t_s", "cmd_vx_m_s", "cmd_vyaw_rad_s", "fallen"]
+    cols += ["odom_x_m", "odom_y_m", "max_servo_temp_c", "supply_voltage_v"]
+    walks = to_walk_sessions(spark.createDataFrame(rows, cols)).orderBy("walk_start").collect()
+
+    assert len(walks) == 2
+    first, second = walks
+    assert first["had_fall"] and first["fall_frames"] == 20
+    assert first["duration_s"] == 21.9 and first["frames"] == 200
+    assert second["had_fall"] is False and second["duration_s"] == 9.9
+    assert abs(second["displacement_m"] - 0.12 * 9.9) < 1e-3

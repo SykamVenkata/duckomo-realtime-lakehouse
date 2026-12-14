@@ -41,7 +41,7 @@ robotctl monitor --json  ──►  edge publisher  ──MQTT──►  bridge 
 | `silver.servo_readings` | one row per joint per frame | servo health, gait |
 | `gold.device_health_1m` | device, 1 minute | live dashboard tiles |
 | `gold.alerts` | one row per alert | fall, overheat, low voltage, control loop overrun |
-| `gold.walk_sessions` (phase 4) | one row per walk | distance, duration, falls, max temperature |
+| `gold.walk_sessions` | one row per walk | displacement, duration, falls, max temperature |
 | `gold.servo_health_daily` (phase 4) | joint, day | predictive maintenance view |
 
 ## Alert rules
