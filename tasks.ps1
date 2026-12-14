@@ -2,9 +2,12 @@
 .SYNOPSIS
     Duckomo task runner for Windows. Usage: .\tasks.ps1 <task>
 .DESCRIPTION
-    setup    create .venv, install dev tools, install pre-commit hooks
+    install  create .venv, install dev tools, install pre-commit hooks (setup is an alias)
     lint     run all pre-commit checks on every file
+    format   apply ruff fixes and formatting
     test     run unit and contract tests
+    check    lint and test, the same gate QA runs on pull requests
+    sim      short seeded simulator run through the edge publisher, envelopes on stdout
     up       start the local stack
     inspect  print row counts and samples from the lake
     logs     follow Spark logs
@@ -16,7 +19,7 @@ $ErrorActionPreference = "Stop"
 $venvPython = ".\.venv\Scripts\python.exe"
 
 switch ($Task) {
-    "setup" {
+    { $_ -in "install", "setup" } {
         if (!(Test-Path .venv)) { python -m venv .venv }
         & $venvPython -m pip install --upgrade pip
         & $venvPython -m pip install -r requirements-dev.txt
@@ -24,7 +27,20 @@ switch ($Task) {
         Write-Host "Setup complete. Activate with: .\.venv\Scripts\Activate.ps1"
     }
     "lint"    { & $venvPython -m pre_commit run --all-files }
+    "format"  {
+        & $venvPython -m ruff check --fix .
+        & $venvPython -m ruff format .
+    }
     "test"    { & $venvPython -m pytest }
+    "check"   {
+        & $venvPython -m pre_commit run --all-files
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        & $venvPython -m pytest
+    }
+    "sim"     {
+        & $venvPython simulator\duck_simulator.py --seed 42 --count 50 --no-realtime |
+            & $venvPython edge\edge_publisher.py --sink stdout --source duck_simulator
+    }
     "up"      { docker compose up -d --build }
     "inspect" { docker compose run --rm inspect }
     "logs"    { docker compose logs -f spark }
