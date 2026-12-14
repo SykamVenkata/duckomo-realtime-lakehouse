@@ -11,7 +11,7 @@ as you like and is safe to rerun after a late replay from the edge spool.
 """
 
 import os
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from pyspark.sql import DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
@@ -19,6 +19,8 @@ from pyspark.sql import functions as F
 LAKE = os.getenv("LAKE_PATH", "/data/lake")
 DAYS = int(os.getenv("DAYS", "3"))
 BASELINE_DAYS = 7  # drift is today's average against the average of the 7 days before
+# The Spark image ships an older Python than the repo's 3.12, so no datetime.UTC here.
+UTC = timezone.utc  # noqa: UP017
 
 
 def to_servo_health_daily(servo_readings: DataFrame) -> DataFrame:

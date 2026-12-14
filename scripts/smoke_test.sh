@@ -12,8 +12,9 @@ while (( SECONDS < deadline )); do
   echo "$out"
   if [[ -n "$out" ]] && ! grep -qE 'not created yet|: 0 rows' <<< "$out"; then
     echo "Every streaming table has data; running the daily servo health batch job."
-    health="$(docker compose run --rm servo-health 2>&1 | tail -n 20)"
-    echo "$health"
+    # Keep the output even when the job fails, so the log shows why.
+    health="$(docker compose run --rm servo-health 2>&1 || true)"
+    tail -n 40 <<< "$health"
     if grep -qE 'servo_health_daily: wrote [1-9][0-9]* rows' <<< "$health"; then
       echo "Smoke test passed: every table has data."
       exit 0
