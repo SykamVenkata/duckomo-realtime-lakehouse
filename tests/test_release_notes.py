@@ -59,3 +59,14 @@ def test_real_changelog_has_notes_for_first_release(capsys):
     out = capsys.readouterr().out
     assert out.startswith("Duckomo™ v0.1.0, released 2026-12-06")
     assert "Data contract and roadmap" in out
+
+
+def test_real_changelog_has_notes_for_the_current_version(capsys):
+    import tomllib
+
+    with open(os.path.join(ROOT, "pyproject.toml"), "rb") as f:
+        version = tomllib.load(f)["project"]["version"]
+    assert main([f"v{version}", "--changelog", os.path.join(ROOT, "CHANGELOG.md")]) == 0
+    captured = capsys.readouterr()
+    assert captured.out.startswith(f"Duckomo™ v{version}, released ")
+    assert "::warning" not in captured.err  # the version has its own section, no Unreleased fallback
