@@ -48,5 +48,33 @@ Duckomo™ moves code through four environments. Each one answers a different qu
 ## prod
 
 * prod is `main` plus a version tag (`v0.2.0` and so on). Only Narendra creates tags.
-* Pushing a tag starts the release workflow, which builds release notes from [CHANGELOG.md](../CHANGELOG.md) and creates a draft GitHub release. Nothing is published or deployed automatically.
-* Narendra publishes the draft release and promotes the Fabric test workspace to prod in the Fabric deployment pipeline himself.
+* Pushing a tag starts the release workflow, [.github/workflows/release.yml](../.github/workflows/release.yml):
+  1. Verify: the tagged commit must be on `main`, the tests must pass on it, and release notes are built from [CHANGELOG.md](../CHANGELOG.md) by [scripts/release_notes.py](../scripts/release_notes.py). If the changelog has no section for the version yet, the notes fall back to Unreleased with a warning at the top.
+  2. Draft: runs in the `prod` environment (so it waits for Narendra's approval once that environment has a required reviewer) and creates a draft GitHub release. A tag with a hyphen, such as `v0.2.0-rc.1`, becomes a draft prerelease.
+* Nothing is published or deployed automatically. Narendra publishes the draft release and promotes the Fabric test workspace to prod in the Fabric deployment pipeline himself.
+
+### Releasing, step by step
+
+1. In a pull request, move the Unreleased entries in CHANGELOG.md under a new `## [0.2.0] - <date>` heading and merge it once `QA passed` is green.
+2. Run `uat` on that `main` commit and sign off with [UAT_CHECKLIST.md](UAT_CHECKLIST.md).
+3. Tag that commit and push the tag:
+   ```bash
+   git checkout main && git pull
+   git tag -a v0.2.0 -m "Duckomo v0.2.0"
+   git push origin v0.2.0
+   ```
+4. Approve the `prod` deployment on the workflow run, then review the draft on the Releases page and publish it.
+5. Promote the Fabric workspace from test to prod in the deployment pipeline.
+
+## Repo settings to switch on
+
+These settings live in GitHub, not in the repo, so they are changed by hand by the repo owner. Workflows in this repo never change them.
+
+| Setting | Where | What to set | Why |
+|---|---|---|---|
+| Protect `main` | Settings, Rules, Rulesets, New branch ruleset, target `main` (or Settings, Branches, Add rule) | Require a pull request before merging (0 approvals, since a solo maintainer cannot approve their own pull request); require status checks to pass, add `QA passed`; block force pushes; restrict deletions | nothing reaches prod without a green QA run |
+| Required QA check | same ruleset | status check `QA passed` (from the QA workflow), optionally also `End to end smoke test` | one stable check name, so QA jobs can change without touching settings |
+| prod environment | Settings, Environments, New environment `prod` | Required reviewers: SykamVenkata; leave "Prevent self review" off; Deployment branches and tags: Selected, add tag rule `v*` | the draft release job waits for an explicit approval and only runs for version tags. Create it before the first tag, otherwise GitHub creates `prod` with no protection on first use |
+| Protect version tags | Settings, Rules, Rulesets, New tag ruleset, target `v*` | Restrict creations, updates and deletions to the repo admin | only Narendra can cut or move a release |
+| Default workflow token | Settings, Actions, General, Workflow permissions | Read repository contents permission; leave "Allow GitHub Actions to create and approve pull requests" off | every workflow already asks for the least access it needs; the release job alone asks for `contents: write` |
+| Delete merged branches | Settings, General, Pull Requests | Automatically delete head branches | stacked pull requests retarget to `main` on their own after the lower one merges |

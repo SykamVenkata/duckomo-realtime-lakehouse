@@ -1,0 +1,79 @@
+# prod: runs only when Narendra pushes a version tag (v*). It verifies the tagged commit,
+# builds release notes from CHANGELOG.md and creates a DRAFT GitHub release. Nothing is
+# published or deployed: Narendra reviews and publishes the draft, then promotes the Fabric
+# workspace himself. See docs/ENVIRONMENTS.md for the repo settings that protect this path.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify the tagged commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Tag must point at a commit on main
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error title=Release::$TAG is not on main. prod is main plus a tag, so tag a commit that is on main."
+            exit 1
+          fi
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - name: Tests on the tagged commit
+        run: pytest
+      - name: Release notes from CHANGELOG.md
+        run: python scripts/release_notes.py "$TAG" > release-notes.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes.md
+          retention-days: 30
+
+  draft:
+    name: Create draft release
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Create the prod environment with a required reviewer before the first tag, so this job
+    # waits for approval (docs/ENVIRONMENTS.md, repo settings).
+    environment: prod
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+      - name: Create the draft release
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "A release for $TAG already exists; leaving it unchanged."
+            exit 0
+          fi
+          prerelease=()
+          if [[ "$TAG" == *-* ]]; then prerelease=(--prerelease); fi
+          gh release create "$TAG" --draft --verify-tag "${prerelease[@]}" \
+            --title "Duckomo™ $TAG" --notes-file release-notes.md
+          echo "Draft release created for $TAG. Review and publish it on the Releases page." >> "$GITHUB_STEP_SUMMARY"

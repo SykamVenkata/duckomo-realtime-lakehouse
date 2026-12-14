@@ -13,6 +13,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semant
 - `qa/frame_contract.py`, a Spark free validator for native frames and Bronze envelopes that separates expected quality issues from contract violations
 - Manual `uat` workflow and `make uat`: a long seeded simulator session with faults to Bronze, the streaming normalizer run over Bronze in batch Spark, and a pass or fail report uploaded as an artifact
 - `docs/UAT_CHECKLIST.md` with the sign off steps
+- Release workflow on `v*` tags: verifies the tag is on `main`, runs the tests, builds notes from CHANGELOG.md and creates a draft GitHub release behind the `prod` environment
+- Release steps and the repo settings to switch on (main ruleset, required `QA passed` check, `prod` environment with a required reviewer, tag ruleset) in `docs/ENVIRONMENTS.md`
 ### Changed
 - `.env.example` lists every setting the services read, with placeholders only
 - Project name in docs is now Duckomo (identifiers such as MQTT topics are unchanged)
