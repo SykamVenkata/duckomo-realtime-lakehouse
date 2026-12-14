@@ -31,6 +31,7 @@ Duckomo™ moves code through four environments. Each one answers a different qu
 * The validator is [qa/frame_contract.py](../qa/frame_contract.py). It sorts every problem into a quality issue (a fault the contract expects and the pipeline flags) or a contract violation (the producer broke the shape). `tests/test_frame_contract.py` fails if the validator and the contract document drift apart.
 * Run the same checks locally with `make check` and `make sim`, or with the commands in the workflow file.
 * Nothing is deployed and no secrets are needed, so QA also runs safely on pull requests from forks.
+* The CI workflow (`ci.yml`) adds the Docker end to end smoke test on pull requests, and reruns lint and tests on `main` after every merge. It does not repeat lint and tests on pull requests.
 
 ## UAT
 

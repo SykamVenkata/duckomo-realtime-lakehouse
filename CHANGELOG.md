@@ -18,6 +18,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semant
 ### Fixed
 - Silver dedupe no longer collapses unparseable rows: rows with no robot clock share a null natural key, so they now bypass the dedupe and all stay in Silver as the data contract says (`dedupe_robot_state` in `normalize.py`, used by the streaming job and UAT, with a new UAT gate)
 ### Changed
+- CI no longer repeats lint and tests on pull requests (QA runs them); it keeps the end to end smoke test on pull requests and runs everything on `main`
 - Spark packages are cached in `data/ivy2`, shared by the `spark` and `inspect` services and cached in CI, so restarts, `inspect` and the end to end smoke test no longer download them from Maven Central every time
 - `.env.example` lists every setting the services read, with placeholders only
 - Project name in docs is now Duckomo (identifiers such as MQTT topics are unchanged)

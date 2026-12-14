@@ -1,3 +1,6 @@
+# CI on main: lint, tests and the Docker end to end smoke test after every merge.
+# On pull requests only the smoke test runs here; lint and tests run in the QA workflow
+# (qa.yml), so they are not run twice.
 name: CI
 
 on:
@@ -13,6 +16,7 @@ concurrency:
 jobs:
   lint:
     name: Lint
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -23,6 +27,7 @@ jobs:
 
   test:
     name: Unit and contract tests
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -38,6 +43,8 @@ jobs:
     name: End to end smoke test
     runs-on: ubuntu-latest
     needs: test
+    # On main, wait for green tests; on pull requests the test job is skipped, so run anyway.
+    if: ${{ !cancelled() && (needs.test.result == 'success' || needs.test.result == 'skipped') }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
