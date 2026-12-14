@@ -21,8 +21,15 @@ Duckomo™ moves code through four environments. Each one answers a different qu
 
 ## QA
 
-* Runs automatically on every pull request in GitHub Actions.
-* Checks: lint, unit tests with coverage, a short seeded simulator smoke run validated against [DATA_CONTRACT.md](DATA_CONTRACT.md), and a test that every simulator line keeps the `robotctl monitor --json` format.
+* Runs automatically on every pull request in GitHub Actions: [.github/workflows/qa.yml](../.github/workflows/qa.yml).
+* Jobs:
+  * Lint: every pre commit hook (ruff, ruff format, gitleaks, file hygiene).
+  * Unit tests with coverage: `pytest --cov`, gated by `fail_under` in `pyproject.toml`; `coverage.xml` is uploaded as an artifact.
+  * Simulator smoke run: a clean seeded run must match [DATA_CONTRACT.md](DATA_CONTRACT.md) with zero issues, and a faulty seeded run piped through the edge publisher must flag the injected faults with zero contract violations. Both reports are uploaded as artifacts.
+  * Monitor format: `tests/test_monitor_format.py` runs the simulator as a real process and checks that every line keeps the `robotctl monitor --json` format.
+  * QA passed: one summary check that is green only when every job above is green. This is the check to require on `main`.
+* The validator is [qa/frame_contract.py](../qa/frame_contract.py). It sorts every problem into a quality issue (a fault the contract expects and the pipeline flags) or a contract violation (the producer broke the shape). `tests/test_frame_contract.py` fails if the validator and the contract document drift apart.
+* Run the same checks locally with `make check` and `make sim`, or with the commands in the workflow file.
 * Nothing is deployed and no secrets are needed, so QA also runs safely on pull requests from forks.
 
 ## UAT

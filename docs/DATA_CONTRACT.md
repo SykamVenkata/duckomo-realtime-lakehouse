@@ -82,6 +82,8 @@ Notes: `t` and `t_ns` are robot clock values, not wall clock time. `servo_status
 
 ## Changing the contract
 
+* `qa/frame_contract.py` checks sections 1 and 2 without Spark and runs in QA and UAT. `tests/test_frame_contract.py` keeps its field lists and quality codes in sync with this document, so update both together.
+
 * A change to the native frame is absorbed in `streaming/normalize.py` only.
 * A breaking change to the envelope bumps `envelope_version`; the normalizer reads both versions until old data ages out.
 * Canonical columns are only added, never renamed or removed, without a new table version.

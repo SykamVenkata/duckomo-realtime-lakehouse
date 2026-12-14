@@ -17,8 +17,17 @@ extend-exclude = ["data"]
 select = ["E", "W", "F", "I", "B", "UP", "SIM"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["normalize", "duck_simulator", "edge_publisher"]
+known-first-party = ["normalize", "duck_simulator", "edge_publisher", "frame_contract"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+
+[tool.coverage.run]
+source = ["simulator", "edge", "qa"]
+
+[tool.coverage.report]
+# Baseline gate for the QA workflow. Raise it as tests grow; never lower it to get a green check.
+fail_under = 60
+show_missing = true
+skip_covered = false
