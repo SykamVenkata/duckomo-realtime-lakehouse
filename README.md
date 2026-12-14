@@ -27,6 +27,7 @@ flowchart LR
     N --> SV[("Silver<br/>servo_readings")]
     SI --> G1[("Gold<br/>device_health_1m")]
     SI --> G2[("Gold<br/>alerts")]
+    SI --> G3[("Gold<br/>walk_sessions")]
 ```
 
 ### Design choices
@@ -91,6 +92,7 @@ While the physical duck is on its way, Duckomo™ learns in simulation. The walk
 | Silver | `silver/servo_readings` | one row per joint per frame: position, target, tracking error, current, load, temperature |
 | Gold | `gold/device_health_1m` | one row per device per minute |
 | Gold | `gold/alerts` | one row per device, alert type and minute, with first seen, last seen and peak value |
+| Gold | `gold/walk_sessions` | one row per walk: start and end, duration, straight line displacement, fall frames, hottest servo, lowest voltage |
 
 ### Alerts
 

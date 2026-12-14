@@ -3,6 +3,8 @@
 Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- `gold.walk_sessions`: one row per walk per device (session window on capture time, 5 second gap) with duration from the robot clock, straight line displacement, fall frames, hottest servo and lowest voltage
 ### Fixed
 - Gold no longer stalls on a live stream: the v0.2.0 Silver dedupe split the stream and unioned it back, which gave the rarely used branch its own watermark and held back every Gold window until an unparseable line arrived. Silver now dedupes once, giving rows with no robot clock a key from their envelope (`seq`, `captured_at`). Reset the Silver and Gold checkpoints once when upgrading (see RUNBOOK)
 

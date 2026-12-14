@@ -11,6 +11,7 @@ TABLES = [
     "silver/servo_readings",
     "gold/device_health_1m",
     "gold/alerts",
+    "gold/walk_sessions",
 ]
 
 spark = (
