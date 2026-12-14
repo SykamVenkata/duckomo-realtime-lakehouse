@@ -23,13 +23,15 @@ Everything below works the same whether the edge publisher runs on the robot (st
 With the robot standing still, then walking for part of the minute:
 
 ```bash
-ssh <robot-user>@<robot-ip> 'timeout 60 robotctl monitor --json' > first_contact.jsonl
-python qa/robot_preflight.py first_contact.jsonl --report first_contact_report.md
+make robot-check ROBOT=<robot-user>@<robot-ip>
+# same as:
+ssh <robot-user>@<robot-ip> 'timeout 60 robotctl monitor --json' > data/robot/first_contact.jsonl
+python qa/robot_preflight.py data/robot/first_contact.jsonl --report data/robot/first_contact_report.md
 ```
 
 - [ ] Result is READY. If NOT READY, the report names each blocker. A changed field is absorbed in `streaming/normalize.py`, the data contract and `qa/frame_contract.py` together, never downstream; open a pull request and let QA prove it before going further.
 - [ ] Read the notes: fields the contract does not list yet, optional blocks that never appear (servo health needs `servo_status`), frame rate, temperature and voltage ranges.
-- [ ] Keep `first_contact.jsonl` outside git (it is real device data); a trimmed copy can become a test fixture later.
+- [ ] The capture lands in `data/robot/`, which git ignores (it is real device data); a trimmed copy can become a test fixture later.
 
 ## 3. Real frames through UAT logic, offline
 
