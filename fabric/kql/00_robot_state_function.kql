@@ -1,0 +1,51 @@
+// Duckomo: RobotState() flattens raw envelopes in the Eventhouse table robot_telemetry_raw
+// into the Silver robot_state shape from docs/DATA_CONTRACT.md, with the same quality rules
+// and dedupe as streaming/normalize.py. Run this once in a KQL queryset (or after any change);
+// every other query in this folder reads RobotState().
+.create-or-alter function with (folder = "duckomo", docstring = "Silver robot_state view over robot_telemetry_raw")
+RobotState(lookback: timespan = 1d) {
+    robot_telemetry_raw
+    | where ingestion_time() > ago(lookback)
+    | extend captured_at = todatetime(captured_at), seq = tolong(seq)
+    | extend p = payload.params
+    | extend method = tostring(payload.method)
+    | extend robot_t_s = todouble(p.t), robot_t_ns = tolong(p.t_ns)
+    | extend q = p.imu.quat
+    | extend w = todouble(q[0]), x = todouble(q[1]), y = todouble(q[2]), z = todouble(q[3])
+    | extend roll_deg = round(degrees(atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y))), 2),
+             pitch_deg = round(degrees(asin(max_of(-1.0, min_of(1.0, 2 * (w * y - z * x))))), 2),
+             yaw_deg = round(degrees(atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))), 2)
+    // servo_status may be absent (twin frames), so give mv-apply one empty element to keep the row
+    | mv-apply s = coalesce(p.servo_status, dynamic([{}])) on (
+        summarize supply_voltage_v = min(todouble(s.voltage)),
+                  max_servo_temp_c = maxif(todouble(s.temperature), todouble(s.temperature) < 150),
+                  raw_max_temp = max(todouble(s.temperature))
+      )
+    | extend total_current_ma = round(todouble(array_sum(p.currents_ma)), 1),
+             joint_count = array_length(p.joints),
+             unparsed_line = isnotempty(tostring(column_ifexists("payload_raw", "")))
+    | project device_id = tostring(device_id), seq, captured_at, source = tostring(source), method,
+              robot_t_s, robot_t_ns,
+              policy = tostring(p.policy), fallen = tobool(p.safety.fallen), limp = tobool(p.safety.limp),
+              roll_deg, pitch_deg, yaw_deg,
+              yaw_rate_rad_s = todouble(p.imu.gyro[2]),
+              cmd_vx_m_s = todouble(p.move.applied[0]), cmd_vyaw_rad_s = todouble(p.move.applied[2]),
+              odom_x_m = todouble(p.odom.position[0]), odom_y_m = todouble(p.odom.position[1]),
+              odom_yaw_rad = todouble(p.odom.yaw),
+              loop_hz = todouble(p.loop.hz), loop_missed_total = tolong(p.loop.missed),
+              supply_voltage_v, max_servo_temp_c, total_current_ma,
+              joint_count, raw_max_temp, unparsed_line
+    // Quality rules, same codes as the data contract
+    | extend dq_issues = set_difference(pack_array(
+          iff(unparsed_line or isnull(robot_t_ns), "unparseable", ""),
+          iff(method != "robot.state" and not(unparsed_line), "unexpected_method", ""),
+          iff(isnull(roll_deg), "imu_missing", ""),
+          iff(raw_max_temp >= 150, "servo_temp_out_of_range", ""),
+          iff(joint_count != 15, "joint_count_mismatch", "")
+      ), dynamic([""]))
+    | extend is_valid = array_length(dq_issues) == 0
+    // Dedupe like Silver: robot clock is the natural key; rows without one use their envelope
+    | extend dedupe_key = iff(isnotnull(robot_t_ns), tostring(robot_t_ns), strcat("unparsed:", seq, ":", captured_at))
+    | summarize arg_min(captured_at, *) by device_id, dedupe_key
+    | project-away dedupe_key, raw_max_temp, unparsed_line
+}
