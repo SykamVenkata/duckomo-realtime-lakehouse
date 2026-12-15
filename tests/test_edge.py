@@ -62,3 +62,28 @@ def test_env_file_loads_without_overriding(tmp_path, monkeypatch):
     load_env_file(str(env_file))
     assert os.environ["KAFKA_TOPIC"] == "es_topic"
     assert os.environ["DEVICE_ID"] == "duck-01"
+
+
+def test_robot_clock_time_follows_the_robot_timeline():
+    from datetime import UTC, datetime
+
+    from edge_publisher import RobotClockTime
+
+    stamp = RobotClockTime(now=lambda: datetime(2026, 12, 21, 18, 0, 0, tzinfo=UTC))
+
+    def frame(t_ns):
+        return json.dumps({"jsonrpc": "2.0", "method": "robot.state", "params": {"t_ns": t_ns}})
+
+    assert stamp(frame(5_000_000_000)) == "2026-12-21T18:00:00.000Z"  # first frame anchors to the wall clock
+    assert stamp(frame(5_100_000_000)) == "2026-12-21T18:00:00.100Z"
+    assert stamp('{"jsonrpc":"2.0","met') == "2026-12-21T18:00:00.100Z"  # no robot clock: last stamp
+    assert stamp(frame(3_605_000_000_000)) == "2026-12-21T19:00:00.000Z"  # an hour later on the robot clock
+
+
+def test_robot_clock_time_without_any_frame_uses_wall_clock():
+    from datetime import UTC, datetime
+
+    from edge_publisher import RobotClockTime
+
+    stamp = RobotClockTime(now=lambda: datetime(2026, 12, 21, 18, 0, 0, tzinfo=UTC))
+    assert stamp("not json") == "2026-12-21T18:00:00.000Z"

@@ -30,13 +30,45 @@ import sys
 import tempfile
 import threading
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 ENVELOPE_VERSION = "1"
 
 
 def utc_now():
     return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+class RobotClockTime:
+    """captured_at from the robot clock, for replays and backfills (--event-time robot).
+
+    When recorded or simulated frames are pushed through faster than real time, wall clock
+    capture times squeeze an hour of frames into seconds, and every time window in Gold
+    collapses. This anchors the first frame's robot clock to the wall clock and stamps each
+    later frame by how far its robot clock has moved, so captured_at spacing matches the
+    robot's own timeline. Lines with no robot clock reuse the last stamp.
+    """
+
+    def __init__(self, now=None):
+        self.now = now or (lambda: datetime.now(UTC))
+        self.anchor = None  # (wall time, robot t_ns) of the first frame
+        self.last = None
+
+    def __call__(self, line):
+        t_ns = None
+        try:
+            msg = json.loads(line)
+            t_ns = msg["params"]["t_ns"] if isinstance(msg, dict) else None
+        except (ValueError, KeyError, TypeError):
+            pass
+        if isinstance(t_ns, int) and not isinstance(t_ns, bool):
+            if self.anchor is None:
+                self.anchor = (self.now(), t_ns)
+            wall, t0 = self.anchor
+            self.last = wall + timedelta(microseconds=(t_ns - t0) // 1000)
+        elif self.last is None:
+            self.last = self.now()
+        return self.last.isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def make_envelope(line, device_id, seq, source="robotd.monitor", captured_at=None):
@@ -221,7 +253,14 @@ def main():
         "--spool", default=os.getenv("EDGE_SPOOL", os.path.join(tempfile.gettempdir(), "robostream-spool.jsonl"))
     )
     p.add_argument("--source", default=os.getenv("EDGE_SOURCE", "robotd.monitor"))
+    p.add_argument(
+        "--event-time",
+        choices=["wall", "robot"],
+        default=os.getenv("EDGE_EVENT_TIME", "wall"),
+        help="captured_at from the wall clock (live robot, default) or the robot clock (replays and backfills)",
+    )
     args = p.parse_args()
+    stamp = RobotClockTime() if args.event_time == "robot" else (lambda _line: None)
 
     if args.sink == "mqtt":
         topic = f"{args.topic_prefix}/{args.device_id}/state"
@@ -243,7 +282,7 @@ def main():
             if not raw:
                 continue
             seq += 1
-            sink.publish(make_envelope(raw, args.device_id, seq, source=args.source))
+            sink.publish(make_envelope(raw, args.device_id, seq, source=args.source, captured_at=stamp(raw)))
     except KeyboardInterrupt:
         pass
     finally:

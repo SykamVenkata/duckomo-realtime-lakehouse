@@ -63,7 +63,7 @@ uat:
 twin:
 	@test -n "$(ROLLOUT)" || (echo "usage: make twin ROLLOUT=path/to/rollout.jsonl" && exit 2)
 	$(PY) twin/twin_publisher.py "$(ROLLOUT)" --no-realtime \
-		| $(PY) edge/edge_publisher.py --sink stdout --source duck_twin
+		| $(PY) edge/edge_publisher.py --sink stdout --source duck_twin --event-time robot
 
 up:
 	docker compose up -d --build

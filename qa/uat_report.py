@@ -61,6 +61,14 @@ def gates(run, contract, silver, require_silver=False):
                 f"{contract['frames_with_quality_issues'] + contract['frames_with_violations']}",
             )
         )
+        if "walk_sessions" in silver:
+            out.append(
+                (
+                    "Gold walk sessions built",
+                    silver["walk_sessions"] > 0,
+                    f"{silver['walk_sessions']} walks, {silver['walks_with_falls']} with a fall",
+                )
+            )
         out.append(
             (
                 "Dedupe removed only repeated frames",
@@ -130,6 +138,15 @@ def render_markdown(run, contract, silver, results):
             f"| Valid frames with fall flag | {silver['fall_frames']} |",
             f"| Valid frames above 65 °C | {silver['overheat_frames']} |",
             f"| Valid frames below 7.0 V | {silver['low_voltage_frames']} |",
+        ]
+        if "walk_sessions" in silver:
+            lines += [
+                f"| Walk sessions (gold.walk_sessions) | {silver['walk_sessions']} |",
+                f"| Walks with a fall | {silver['walks_with_falls']} |",
+                f"| Average and longest walk | {silver['avg_walk_duration_s']} s, {silver['max_walk_duration_s']} s |",
+                f"| Total walk displacement | {silver['total_walk_displacement_m']} m |",
+            ]
+        lines += [
             "",
             "Quality flags set by the normalizer:",
             "",

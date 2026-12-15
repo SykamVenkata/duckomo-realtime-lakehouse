@@ -3,6 +3,9 @@
 Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- `edge_publisher.py --event-time robot` (or `EDGE_EVENT_TIME=robot`): for replays and backfills pushed faster than real time, `captured_at` follows the robot clock from a wall clock anchor, so Gold windows and walk sessions stay correct. Wall clock stays the default for the live robot
+- UAT now measures `gold.walk_sessions` (count, walks with a fall, average and longest walk, displacement) with a gate that walks are built; `make twin` replays with robot clock time
 
 ## [0.2.0] - 2026-12-14
 ### Added

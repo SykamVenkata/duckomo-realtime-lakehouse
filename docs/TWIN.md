@@ -7,7 +7,7 @@ python twin/twin_publisher.py rollout.jsonl | python edge/edge_publisher.py --si
 make twin ROLLOUT=rollout.jsonl          # same thing, fast replay, envelopes on stdout
 ```
 
-Use `--source duck_twin` on the edge publisher so twin data stays separable from `duck_simulator` and `robotd.monitor` in every layer.
+Use `--source duck_twin` on the edge publisher so twin data stays separable from `duck_simulator` and `robotd.monitor` in every layer. When you replay faster than real time (`--no-realtime` or `--speed`), also pass `--event-time robot` to the edge publisher, so `captured_at` follows the rollout's own timeline and Gold windows and walk sessions come out right; `make twin` does this.
 
 ## Rollout format
 
