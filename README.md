@@ -57,6 +57,14 @@ Settings come from a local, git ignored `.env` (`KAFKA_BOOTSTRAP`, `KAFKA_TOPIC`
 .\.venv\Scripts\python.exe simulator\duck_simulator.py --hz 10 --count 600 | .\.venv\Scripts\python.exe edge\edge_publisher.py --env-file .env --sink kafka --source duck_simulator
 ```
 
+For a live stream that runs until you press Ctrl+C, run the same pipe through `cmd` with unbuffered Python. Windows PowerShell holds back a native command's output until that command exits, so without `--count` nothing reaches the publisher and it never prints `kafka sink ready`:
+
+```powershell
+cmd /c ".venv\Scripts\python.exe -u simulator\duck_simulator.py --hz 10 | .venv\Scripts\python.exe -u edge\edge_publisher.py --env-file .env --sink kafka --source duck_simulator"
+```
+
+Within a few seconds the publisher prints `[edge] kafka sink ready`, then `[edge] sent 100 envelopes` about every 10 seconds.
+
 First query in the Eventhouse:
 
 ```kusto
