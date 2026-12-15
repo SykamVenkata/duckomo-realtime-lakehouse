@@ -144,6 +144,25 @@ Try the edge path without Docker:
 python simulator/duck_simulator.py --count 3 --no-realtime | python edge/edge_publisher.py
 ```
 
+Pick a scenario to show one situation on demand, for example a fall every ten seconds for the `FALL_DETECTED` alert. The same `--seed` gives the same frames every run:
+
+```bash
+python simulator/duck_simulator.py --scenario fall --seed 7 --count 300 --no-realtime | python edge/edge_publisher.py --event-time robot
+```
+
+| Scenario | What Duckomo™ does | What it exercises |
+|---|---|---|
+| `mixed` (default) | wanders between standing, walking, turning, sitting and the odd fall | everything, at random |
+| `idle` | stands still | quiet baseline, battery and servos at rest |
+| `walk` | walks straight ahead | odometry, walk sessions |
+| `turn` | turns on the spot while stepping | yaw rate, heading |
+| `slope` | walks up a slope, trunk pitched about 9° forward, legs loaded 40% more | pitch, servo load and heat |
+| `fall` | walks 5 s, falls for 2 s, recovers for 2 s, stands for 1 s, and repeats | `FALL_DETECTED` |
+| `low_battery` | walks on a nearly flat battery that crosses 7.0 V within a minute and is not swapped | `LOW_VOLTAGE` |
+| `overheat_knee` | walks with a worn left knee that starts at 58 °C and passes 65 °C in about half a minute | `SERVO_OVERHEAT` |
+
+Faults from `--fault-rate` are added on top of any scenario. With `make sim`, set `SIM_SCENARIO=fall`.
+
 Send it to Kafka, Azure Event Hubs or a Fabric Eventstream instead (settings in `.env`):
 
 ```bash
