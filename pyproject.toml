@@ -10,14 +10,14 @@ authors = [{ name = "Venkata Narendra Kumar Sykam" }]
 [tool.ruff]
 line-length = 120
 target-version = "py312"
-extend-exclude = ["data"]
+extend-exclude = ["data", "fabric/notebooks"]
 
 [tool.ruff.lint]
 # pycodestyle, pyflakes, isort, bugbear, pyupgrade, simplify
 select = ["E", "W", "F", "I", "B", "UP", "SIM"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["servo_health_daily", "normalize", "duck_simulator", "edge_publisher", "frame_contract", "twin_publisher"]
+known-first-party = ["servo_health_daily", "normalize", "telemetry_stream", "fabric_batch", "duck_simulator", "edge_publisher", "frame_contract", "twin_publisher"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

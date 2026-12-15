@@ -88,7 +88,7 @@ jobs:
           retention-days: 14
 
   spark:
-    name: Spark tests for the normalizer
+    name: Spark tests for the normalizer and Fabric jobs
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -102,8 +102,8 @@ jobs:
           distribution: temurin
           java-version: "17"
       - run: pip install -r requirements-dev.txt -r qa/requirements-uat.txt
-      - name: Batch and streaming tests for streaming/normalize.py
-        run: pytest tests/test_normalize_spark.py
+      - name: Batch and streaming tests for streaming/normalize.py and streaming/fabric_batch.py
+        run: pytest tests/test_normalize_spark.py tests/test_fabric_batch_spark.py
 
   qa:
     # Single required check for branch protection, so job names can change without

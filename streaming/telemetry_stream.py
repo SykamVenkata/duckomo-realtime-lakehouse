@@ -75,6 +75,78 @@ def to_walk_sessions(valid_robot_state, gap=WALK_GAP):
     )
 
 
+def to_device_health_1m(valid_robot_state):
+    """Valid Silver frames -> gold.device_health_1m, one row per device per minute."""
+    return (
+        valid_robot_state.groupBy(F.window("captured_at", "1 minute"), "device_id")
+        .agg(
+            F.count("*").alias("frames"),
+            F.sum(F.when(F.col("cmd_vx_m_s") > 0, 1).otherwise(0)).alias("walking_frames"),
+            F.sum(F.col("fallen").cast("int")).alias("fallen_frames"),
+            F.round(F.max(F.greatest(F.abs("roll_deg"), F.abs("pitch_deg"))), 1).alias("max_tilt_deg"),
+            F.max("max_servo_temp_c").alias("max_servo_temp_c"),
+            F.round(F.min("supply_voltage_v"), 2).alias("min_supply_voltage_v"),
+            F.round(F.avg("total_current_ma"), 0).alias("avg_total_current_ma"),
+            F.round(F.avg("loop_hz"), 2).alias("avg_loop_hz"),
+            (F.max("loop_missed_total") - F.min("loop_missed_total")).alias("loop_missed"),
+        )
+        .select(
+            F.col("window.start").alias("window_start"),
+            F.col("window.end").alias("window_end"),
+            "device_id",
+            "frames",
+            "walking_frames",
+            "fallen_frames",
+            "max_tilt_deg",
+            "max_servo_temp_c",
+            "min_supply_voltage_v",
+            "avg_total_current_ma",
+            "avg_loop_hz",
+            "loop_missed",
+        )
+    )
+
+
+def to_alerts(valid_robot_state):
+    """Valid Silver frames -> gold.alerts, one row per device, alert type and minute."""
+    tilt = F.greatest(F.abs("roll_deg"), F.abs("pitch_deg"))
+    alert_types = F.array_compact(
+        F.array(
+            F.when(F.col("fallen"), F.lit("FALL_DETECTED")),
+            F.when(~F.col("fallen") & (tilt > TILT_WARN_DEG), F.lit("TILT_WARNING")),
+            F.when(F.col("max_servo_temp_c") > OVERHEAT_C, F.lit("SERVO_OVERHEAT")),
+            F.when(F.col("supply_voltage_v") < LOW_VOLTAGE_V, F.lit("LOW_VOLTAGE")),
+        )
+    )
+    return (
+        valid_robot_state.withColumn("alert_type", F.explode(alert_types))
+        .withColumn(
+            "metric",
+            F.when(F.col("alert_type") == "SERVO_OVERHEAT", F.col("max_servo_temp_c"))
+            .when(F.col("alert_type") == "LOW_VOLTAGE", F.col("supply_voltage_v"))
+            .otherwise(tilt),
+        )
+        .groupBy(F.window("captured_at", "1 minute"), "device_id", "alert_type")
+        .agg(
+            F.min("captured_at").alias("first_seen"),
+            F.max("captured_at").alias("last_seen"),
+            F.count("*").alias("frames"),
+            F.round(F.max("metric"), 2).alias("peak_value"),
+            F.round(F.min("metric"), 2).alias("min_value"),
+        )
+        .select(
+            F.col("window.start").alias("window_start"),
+            "device_id",
+            "alert_type",
+            "first_seen",
+            "last_seen",
+            "frames",
+            "peak_value",
+            "min_value",
+        )
+    )
+
+
 def spark_session():
     return (
         SparkSession.builder.appName("robostream")
@@ -132,74 +204,10 @@ def main():
     valid = robot_state.where("is_valid")
 
     # ---------- Gold: 1 minute device health ----------
-    health = (
-        valid.groupBy(F.window("captured_at", "1 minute"), "device_id")
-        .agg(
-            F.count("*").alias("frames"),
-            F.sum(F.when(F.col("cmd_vx_m_s") > 0, 1).otherwise(0)).alias("walking_frames"),
-            F.sum(F.col("fallen").cast("int")).alias("fallen_frames"),
-            F.round(F.max(F.greatest(F.abs("roll_deg"), F.abs("pitch_deg"))), 1).alias("max_tilt_deg"),
-            F.max("max_servo_temp_c").alias("max_servo_temp_c"),
-            F.round(F.min("supply_voltage_v"), 2).alias("min_supply_voltage_v"),
-            F.round(F.avg("total_current_ma"), 0).alias("avg_total_current_ma"),
-            F.round(F.avg("loop_hz"), 2).alias("avg_loop_hz"),
-            (F.max("loop_missed_total") - F.min("loop_missed_total")).alias("loop_missed"),
-        )
-        .select(
-            F.col("window.start").alias("window_start"),
-            F.col("window.end").alias("window_end"),
-            "device_id",
-            "frames",
-            "walking_frames",
-            "fallen_frames",
-            "max_tilt_deg",
-            "max_servo_temp_c",
-            "min_supply_voltage_v",
-            "avg_total_current_ma",
-            "avg_loop_hz",
-            "loop_missed",
-        )
-    )
-    write(health, "gold_device_health_1m", "gold/device_health_1m")
+    write(to_device_health_1m(valid), "gold_device_health_1m", "gold/device_health_1m")
 
     # ---------- Gold: alerts, one row per device, type and minute ----------
-    tilt = F.greatest(F.abs("roll_deg"), F.abs("pitch_deg"))
-    alert_types = F.array_compact(
-        F.array(
-            F.when(F.col("fallen"), F.lit("FALL_DETECTED")),
-            F.when(~F.col("fallen") & (tilt > TILT_WARN_DEG), F.lit("TILT_WARNING")),
-            F.when(F.col("max_servo_temp_c") > OVERHEAT_C, F.lit("SERVO_OVERHEAT")),
-            F.when(F.col("supply_voltage_v") < LOW_VOLTAGE_V, F.lit("LOW_VOLTAGE")),
-        )
-    )
-    alerts = (
-        valid.withColumn("alert_type", F.explode(alert_types))
-        .withColumn(
-            "metric",
-            F.when(F.col("alert_type") == "SERVO_OVERHEAT", F.col("max_servo_temp_c"))
-            .when(F.col("alert_type") == "LOW_VOLTAGE", F.col("supply_voltage_v"))
-            .otherwise(tilt),
-        )
-        .groupBy(F.window("captured_at", "1 minute"), "device_id", "alert_type")
-        .agg(
-            F.min("captured_at").alias("first_seen"),
-            F.max("captured_at").alias("last_seen"),
-            F.count("*").alias("frames"),
-            F.round(F.max("metric"), 2).alias("peak_value"),
-            F.round(F.min("metric"), 2).alias("min_value"),
-        )
-        .select(
-            F.col("window.start").alias("window_start"),
-            "device_id",
-            "alert_type",
-            "first_seen",
-            "last_seen",
-            "frames",
-            "peak_value",
-            "min_value",
-        )
-    )
-    write(alerts, "gold_alerts", "gold/alerts")
+    write(to_alerts(valid), "gold_alerts", "gold/alerts")
 
     # ---------- Gold: walk sessions, one row per walk ----------
     write(to_walk_sessions(valid), "gold_walk_sessions", "gold/walk_sessions")
