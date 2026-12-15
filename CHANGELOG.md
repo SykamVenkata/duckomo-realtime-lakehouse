@@ -11,6 +11,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semant
 - `gold.servo_health_daily`: daily batch job (`streaming/servo_health_daily.py`, `make servo-health`) with temperature, current, tracking error, load and moving share per device, joint and day, plus drift against the previous 7 days; it overwrites only the recomputed days, so reruns and backfills are safe, and the end to end smoke test runs it
 ### Changed
 - The edge publisher runs on Python 3.8 or newer, since it runs on the robot's own Python
+- README: a live stream command for Windows (`cmd /c` with `python -u`), since Windows PowerShell holds back piped output until the simulator exits
 
 ## [0.2.0] - 2026-12-14
 ### Added
