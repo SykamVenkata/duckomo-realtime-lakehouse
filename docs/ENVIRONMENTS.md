@@ -39,10 +39,11 @@ Duckomo™ moves code through four environments. Each one answers a different qu
 * A manually started workflow (`workflow_dispatch`) named `uat`: [.github/workflows/uat.yml](../.github/workflows/uat.yml). Start it from the Actions tab with Run workflow.
 * Inputs: frames (default 36000, one hour at 10 Hz), seed (default 2026), fault rate (default 0.01) and whether to run the Spark step (default on).
 * What it does, all in [scripts/uat.sh](../scripts/uat.sh):
-  1. Runs a seeded simulator session with faults on and pipes every line through the edge publisher (stdout sink), which writes the same envelopes Bronze stores.
+  1. Runs a seeded simulator session with faults on and pipes every line through the edge publisher (stdout sink, `--event-time robot` so an hour of frames keeps an hour of capture times), which writes the same envelopes Bronze stores.
   2. Validates the Bronze envelopes with [qa/frame_contract.py](../qa/frame_contract.py).
   3. Runs the unchanged `streaming/normalize.py` over those Bronze rows in a local batch Spark session ([qa/bronze_to_silver_check.py](../qa/bronze_to_silver_check.py)), so the real Silver code path, quality flags and natural key dedupe are exercised.
-  4. Writes a short report with [qa/uat_report.py](../qa/uat_report.py): frames, faults detected, contract violations and the Silver counts, with pass or fail gates. It is shown on the run summary page and uploaded as the `uat-report-<run number>` artifact.
+  4. Builds `gold.walk_sessions` from that Silver data with the streaming job's own function.
+  5. Writes a short report with [qa/uat_report.py](../qa/uat_report.py): frames, faults detected, contract violations and the Silver counts, with pass or fail gates. It is shown on the run summary page and uploaded as the `uat-report-<run number>` artifact.
 * `make uat` runs the same script locally (6000 frames, Spark off by default).
 * Narendra reads the report and signs off using [UAT_CHECKLIST.md](UAT_CHECKLIST.md) before a release.
 * The Fabric test workspace is the cloud counterpart: promote dev to test in the Fabric deployment pipeline when UAT is signed off.

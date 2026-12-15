@@ -41,6 +41,11 @@ def silver(**over):
         "fall_frames": 3,
         "overheat_frames": 5,
         "low_voltage_frames": 0,
+        "walk_sessions": 4,
+        "walks_with_falls": 1,
+        "avg_walk_duration_s": 30.0,
+        "max_walk_duration_s": 60.0,
+        "total_walk_displacement_m": 9.5,
     }
     base.update(over)
     return base
@@ -83,6 +88,10 @@ def test_collapsed_unparseable_rows_fail():
     # all 10 unparseable rows share a null key; collapsing them removes 9 extra rows
     collapsed = silver(silver_rows=991, duplicates_removed=19)
     assert failed(gates(RUN, contract(), collapsed)) == ["Dedupe removed only repeated frames"]
+
+
+def test_no_walk_sessions_fails():
+    assert failed(gates(RUN, contract(), silver(walk_sessions=0, walks_with_falls=0))) == ["Gold walk sessions built"]
 
 
 def test_cli_writes_report_even_when_failing(tmp_path):

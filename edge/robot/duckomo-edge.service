@@ -1,0 +1,24 @@
+# Duckomo edge publisher on the robot: robotctl monitor --json -> envelope v1 -> Fabric (Kafka) or MQTT.
+# Install steps are in docs/ROBOT_DAY_ONE.md. Settings come from /opt/duckomo/.env (see .env.example).
+[Unit]
+Description=Duckomo edge publisher
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+# Uncomment and set if robotctl must run as a specific user on the robot.
+# User=<robot-user>
+WorkingDirectory=/opt/duckomo
+EnvironmentFile=/opt/duckomo/.env
+# Store and forward spool survives reboots; systemd creates /var/lib/duckomo.
+StateDirectory=duckomo
+Environment=EDGE_SPOOL=/var/lib/duckomo/spool.jsonl
+Environment=EDGE_SOURCE=robotd.monitor
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/bin/sh -c 'robotctl monitor --json | /opt/duckomo/.venv/bin/python /opt/duckomo/edge_publisher.py --env-file /opt/duckomo/.env'
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
