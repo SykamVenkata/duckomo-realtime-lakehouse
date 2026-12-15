@@ -1,6 +1,6 @@
 # Duckomo task runner for macOS and Linux (Windows: use .\tasks.ps1)
 # One command setup from a clean clone: make install
-.PHONY: help install setup lint format test check sim uat twin robot-check up inspect logs down clean
+.PHONY: help install setup lint format test check sim uat twin robot-check servo-health up inspect logs down clean
 
 PYTHON ?= python3
 VENV := .venv
@@ -28,6 +28,7 @@ help:
 	@echo "uat      the uat workflow run locally: seeded faulty session to Bronze plus report in uat-report/"
 	@echo "twin     replay a twin rollout through the edge publisher: make twin ROLLOUT=rollout.jsonl"
 	@echo "robot-check  capture a minute of robotctl monitor --json over SSH and run the preflight: make robot-check ROBOT=user@ip"
+	@echo "servo-health  daily batch: silver servo readings to gold.servo_health_daily (DAYS=3 by default)"
 	@echo "up       start the local Docker stack"
 	@echo "inspect  print row counts and samples from the lake"
 	@echo "logs     follow Spark logs"
@@ -73,6 +74,9 @@ twin:
 	@test -n "$(ROLLOUT)" || (echo "usage: make twin ROLLOUT=path/to/rollout.jsonl" && exit 2)
 	$(PY) twin/twin_publisher.py "$(ROLLOUT)" --no-realtime \
 		| $(PY) edge/edge_publisher.py --sink stdout --source duck_twin --event-time robot
+
+servo-health:
+	docker compose run --rm servo-health
 
 up:
 	docker compose up -d --build

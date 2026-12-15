@@ -8,6 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semant
 - `edge_publisher.py --event-time robot` (or `EDGE_EVENT_TIME=robot`): for replays and backfills pushed faster than real time, `captured_at` follows the robot clock from a wall clock anchor, so Gold windows and walk sessions stay correct. Wall clock stays the default for the live robot
 - UAT now measures `gold.walk_sessions` (count, walks with a fall, average and longest walk, displacement) with a gate that walks are built; `make twin` replays with robot clock time
 - Fabric KQL pack (`fabric/kql`, `docs/FABRIC.md`): a `RobotState()` function over `robot_telemetry_raw` with the Silver quality rules and dedupe, plus device health, alerts, walk sessions, data quality, edge sequence gaps and an Activator fall trigger, with tests that keep thresholds and quality codes in step with the Spark pipeline
+- `gold.servo_health_daily`: daily batch job (`streaming/servo_health_daily.py`, `make servo-health`) with temperature, current, tracking error, load and moving share per device, joint and day, plus drift against the previous 7 days; it overwrites only the recomputed days, so reruns and backfills are safe, and the end to end smoke test runs it
 ### Changed
 - The edge publisher runs on Python 3.8 or newer, since it runs on the robot's own Python
 

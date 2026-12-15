@@ -94,6 +94,7 @@ While the physical duck is on its way, Duckomo™ learns in simulation. The walk
 | Silver | `silver/servo_readings` | one row per joint per frame: position, target, tracking error, current, load, temperature |
 | Gold | `gold/device_health_1m` | one row per device per minute |
 | Gold | `gold/alerts` | one row per device, alert type and minute, with first seen, last seen and peak value |
+| Gold | `gold/servo_health_daily` | one row per device, joint and day: temperature, current, tracking error, load and drift against the previous week (daily batch job) |
 | Gold | `gold/walk_sessions` | one row per walk: start and end, duration, straight line displacement, fall frames, hottest servo, lowest voltage |
 
 ### Alerts

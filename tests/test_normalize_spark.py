@@ -147,3 +147,29 @@ def test_walk_sessions_split_on_pauses_and_count_falls(spark):
     assert first["duration_s"] == 21.9 and first["frames"] == 200
     assert second["had_fall"] is False and second["duration_s"] == 9.9
     assert abs(second["displacement_m"] - 0.12 * 9.9) < 1e-3
+
+
+def test_servo_health_daily_aggregates_and_flags_drift(spark):
+    from servo_health_daily import to_servo_health_daily
+
+    base = datetime(2026, 12, 20, 12, 0, 0)
+    rows = []
+    for day in range(9):  # 8 normal days, then a hot day
+        temp = 70.0 if day == 8 else 40.0
+        for i in range(10):
+            t = base + timedelta(days=day, seconds=i)
+            t_ns = (day * 100 + i) * 1_000_000
+            for joint_index, joint, current in ((3, "left_knee", 500.0), (13, "right_knee", 300.0)):
+                hot = temp if joint == "left_knee" else 40.0
+                rows.append(("duck-01", t, t_ns, joint_index, joint, 0.01, current, 20.0, hot, i % 2 == 0))
+    rows.append(rows[0])  # a repeated frame must not count twice
+    cols = ["device_id", "captured_at", "robot_t_ns", "joint_index", "joint", "tracking_error_rad"]
+    cols += ["current_ma", "load_percent", "temp_c", "moving"]
+    out = to_servo_health_daily(spark.createDataFrame(rows, cols))
+
+    first = out.where("joint = 'left_knee' and day = '2026-12-20'").first()
+    assert first["readings"] == 10 and first["baseline_avg_temp_c"] is None and first["moving_share"] == 0.5
+    hot = out.where("joint = 'left_knee' and day = '2026-12-28'").first()
+    assert hot["avg_temp_c"] == 70.0 and hot["baseline_avg_temp_c"] == 40.0 and hot["temp_drift_c"] == 30.0
+    calm = out.where("joint = 'right_knee' and day = '2026-12-28'").first()
+    assert calm["temp_drift_c"] == 0.0 and calm["current_drift_ma"] == 0.0

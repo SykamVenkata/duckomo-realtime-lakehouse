@@ -86,6 +86,24 @@ services:
       /app/telemetry_stream.py
     restart: unless-stopped
 
+  # On demand, daily or after a backfill: docker compose run --rm servo-health
+  servo-health:
+    image: apache/spark:3.5.10-python3
+    user: root
+    profiles: ["tools"]
+    environment:
+      LAKE_PATH: /data/lake
+      DAYS: ${DAYS:-3}
+    volumes:
+      - ./streaming:/app:ro
+      - ./data:/data
+      - ./data/ivy2:/tmp/.ivy2
+    command: >
+      /opt/spark/bin/spark-submit
+      --conf spark.jars.ivy=/tmp/.ivy2
+      --packages io.delta:delta-spark_2.12:3.2.0
+      /app/servo_health_daily.py
+
   # On demand: docker compose run --rm inspect
   inspect:
     image: apache/spark:3.5.10-python3
