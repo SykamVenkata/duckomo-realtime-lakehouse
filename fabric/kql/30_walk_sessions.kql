@@ -1,0 +1,30 @@
+// Duckomo: walks, one row per walk per device (same rules as gold.walk_sessions):
+// a frame is active when the robot is commanded to move or is fallen; active frames closer
+// than 5 seconds form one walk. Duration comes from the robot clock, displacement is the
+// straight line from the first to the last odometry position of the walk.
+let gap = 5s;
+let active = RobotState(1d)
+    | where is_valid and (cmd_vx_m_s != 0 or cmd_vyaw_rad_s != 0 or fallen)
+    | order by device_id asc, captured_at asc
+    | extend walk_start = row_window_session(captured_at, 1d, gap, device_id != prev(device_id));
+let first_pos = active
+    | summarize arg_min(robot_t_s, odom_x_m, odom_y_m) by device_id, walk_start
+    | project device_id, walk_start, x0 = odom_x_m, y0 = odom_y_m;
+let last_pos = active
+    | summarize arg_max(robot_t_s, odom_x_m, odom_y_m) by device_id, walk_start
+    | project device_id, walk_start, x1 = odom_x_m, y1 = odom_y_m;
+active
+| summarize frames = count(),
+            walk_end = max(captured_at),
+            duration_s = round(max(robot_t_s) - min(robot_t_s), 2),
+            fall_frames = countif(fallen),
+            max_servo_temp_c = max(max_servo_temp_c),
+            min_supply_voltage_v = round(min(supply_voltage_v), 2),
+            avg_cmd_vx_m_s = round(avg(cmd_vx_m_s), 3)
+  by device_id, walk_start
+| join kind = inner first_pos on device_id, walk_start
+| join kind = inner last_pos on device_id, walk_start
+| project device_id, walk_start, walk_end, duration_s, frames,
+          displacement_m = round(sqrt(pow(x1 - x0, 2) + pow(y1 - y0, 2)), 3),
+          fall_frames, had_fall = fall_frames > 0, max_servo_temp_c, min_supply_voltage_v, avg_cmd_vx_m_s
+| order by walk_start desc

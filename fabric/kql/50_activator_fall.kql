@@ -1,0 +1,5 @@
+// Duckomo: fall trigger for Activator. One row per device that reported a fall in the last
+// minute; point an Activator rule at this query and alert when rows > 0.
+RobotState(10m)
+| where is_valid and fallen and captured_at > ago(1m)
+| summarize first_seen = min(captured_at), last_seen = max(captured_at), fall_frames = count() by device_id

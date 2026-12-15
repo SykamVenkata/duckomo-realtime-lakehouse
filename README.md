@@ -80,6 +80,7 @@ While the physical duck is on its way, Duckomo™ learns in simulation. The walk
 | [Decision records](docs/adr/) | why MQTT, why the envelope, why Delta, why Terraform |
 | [Runbook](docs/RUNBOOK.md) | start, stop, health checks, troubleshooting, recovery |
 | [Robot day one](docs/ROBOT_DAY_ONE.md) | from the box to live frames: first contact preflight, SSH stream, edge service on the robot |
+| [Fabric queries](docs/FABRIC.md) | KQL for the Eventhouse: Silver view, health, alerts, walks, data quality and the Activator fall trigger |
 | [Environments](docs/ENVIRONMENTS.md) | dev, QA, UAT and prod: where each runs and how work is promoted |
 | [Roadmap](docs/ROADMAP.md) | phases, data products, content plan |
 | [Contributing](CONTRIBUTING.md) | setup, branching, commits, pull requests |
