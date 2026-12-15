@@ -43,7 +43,7 @@ Notes: `t` and `t_ns` are robot clock values, not wall clock time. `servo_status
 |---|---|
 | `device_id` | the native frame does not say which robot sent it |
 | `seq` | gaps show data lost on the edge before it reached MQTT |
-| `captured_at` | wall clock event time; the robot only has its own monotonic clock |
+| `captured_at` | wall clock event time; the robot only has its own monotonic clock. For replays and backfills pushed faster than real time, `edge_publisher.py --event-time robot` anchors the first frame to the wall clock and spaces later frames by the robot clock |
 | `source` | lets other producers (for example the camera or the simulator) share the pipeline |
 | `payload_raw` | malformed lines are kept for Bronze instead of disappearing |
 

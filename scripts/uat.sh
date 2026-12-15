@@ -2,6 +2,8 @@
 # UAT run: seeded simulator session with faults -> edge publisher -> Bronze envelopes ->
 # contract validator -> (optional) streaming normalizer in batch Spark -> report.
 # Used by the uat workflow and by `make uat`, so a local run is the same as the CI run.
+# Frames are generated faster than real time, so the edge publisher stamps captured_at from the
+# robot clock (--event-time robot) to keep an hour of frames an hour apart for Gold windows.
 #
 # Settings (environment variables):
 #   FRAMES=36000  SEED=2026  FAULT_RATE=0.01  HZ=10  SPARK=true|false  PYTHON=python
@@ -22,7 +24,7 @@ mkdir -p "$WORK"
 echo "::group::Simulate ${FRAMES} frames (seed ${SEED}, fault rate ${FAULT_RATE}) and land Bronze"
 "$PYTHON" simulator/duck_simulator.py --seed "$SEED" --count "$FRAMES" --hz "$HZ" \
   --fault-rate "$FAULT_RATE" --no-realtime \
-  | "$PYTHON" edge/edge_publisher.py --sink stdout --source duck_simulator > "$WORK/bronze.jsonl"
+  | "$PYTHON" edge/edge_publisher.py --sink stdout --source duck_simulator --event-time robot > "$WORK/bronze.jsonl"
 wc -l "$WORK/bronze.jsonl"
 head -n 200 "$WORK/bronze.jsonl" > "$WORK/bronze-sample.jsonl"
 echo "::endgroup::"

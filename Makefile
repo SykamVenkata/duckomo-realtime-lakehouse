@@ -1,6 +1,6 @@
 # Duckomo task runner for macOS and Linux (Windows: use .\tasks.ps1)
 # One command setup from a clean clone: make install
-.PHONY: help install setup lint format test check sim uat twin servo-health up inspect logs down clean
+.PHONY: help install setup lint format test check sim uat twin robot-check servo-health up inspect logs down clean
 
 PYTHON ?= python3
 VENV := .venv
@@ -27,6 +27,7 @@ help:
 	@echo "sim      short seeded simulator run through the edge publisher, envelopes on stdout"
 	@echo "uat      the uat workflow run locally: seeded faulty session to Bronze plus report in uat-report/"
 	@echo "twin     replay a twin rollout through the edge publisher: make twin ROLLOUT=rollout.jsonl"
+	@echo "robot-check  capture a minute of robotctl monitor --json over SSH and run the preflight: make robot-check ROBOT=user@ip"
 	@echo "servo-health  daily batch: silver servo readings to gold.servo_health_daily (DAYS=3 by default)"
 	@echo "up       start the local Docker stack"
 	@echo "inspect  print row counts and samples from the lake"
@@ -61,10 +62,18 @@ sim:
 uat:
 	FRAMES=$(UAT_FRAMES) SEED=$(UAT_SEED) FAULT_RATE=$(UAT_FAULT_RATE) SPARK=$(UAT_SPARK) PYTHON=$(PY) bash scripts/uat.sh
 
+# Capture CAPTURE_S seconds from the real robot over SSH and check it (docs/ROBOT_DAY_ONE.md, step 2).
+CAPTURE_S ?= 60
+robot-check:
+	@test -n "$(ROBOT)" || (echo "usage: make robot-check ROBOT=user@robot-ip" && exit 2)
+	mkdir -p data/robot
+	ssh "$(ROBOT)" 'timeout $(CAPTURE_S) robotctl monitor --json' > data/robot/first_contact.jsonl || true
+	$(PY) qa/robot_preflight.py data/robot/first_contact.jsonl --report data/robot/first_contact_report.md
+
 twin:
 	@test -n "$(ROLLOUT)" || (echo "usage: make twin ROLLOUT=path/to/rollout.jsonl" && exit 2)
 	$(PY) twin/twin_publisher.py "$(ROLLOUT)" --no-realtime \
-		| $(PY) edge/edge_publisher.py --sink stdout --source duck_twin
+		| $(PY) edge/edge_publisher.py --sink stdout --source duck_twin --event-time robot
 
 servo-health:
 	docker compose run --rm servo-health
