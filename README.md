@@ -150,6 +150,12 @@ Send it to Kafka, Azure Event Hubs or a Fabric Eventstream instead (settings in 
 python simulator/duck_simulator.py --count 600 | python edge/edge_publisher.py --env-file .env --sink kafka
 ```
 
+While Duckomo™ walks or turns in the simulator, the 15 servos follow a periodic gait: one stride every 0.67 s (1.5 Hz) with each foot on the ground for 60% of it, the left and right legs half a stride apart so they never swing together, and knees that fold most while the foot is in the air. The trunk sways over the foot on the ground and nods once per step, and the IMU quaternion and gyro carry that motion. The pattern blends in and out over 0.4 s when Duckomo™ starts or stops. To watch the left knee, right knee and gyro roll rate alternate:
+
+```bash
+python simulator/duck_simulator.py --seed 7 --hz 50 --count 500 --fault-rate 0 --no-realtime | python -c "import sys, json; [print(*p['targets'][3::10], p['imu']['gyro'][0]) for p in (json.loads(l)['params'] for l in sys.stdin)]"
+```
+
 Set up the dev tools and run the checks:
 
 ```powershell
