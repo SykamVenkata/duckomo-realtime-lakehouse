@@ -52,7 +52,7 @@ jobs:
 
       - name: Count tests
         id: tests
-        run: echo "count=$(pytest --collect-only -q 2>/dev/null | grep -c '::' || true)" >> "$GITHUB_OUTPUT"
+        run: echo "count=$(pytest --collect-only 2>/dev/null | grep -c '::' || true)" >> "$GITHUB_OUTPUT"
 
       - name: Previous history
         run: git fetch --depth 1 origin +refs/heads/live-status:refs/remotes/origin/live-status && git show origin/live-status:history.json > prev-history.json || echo "[]" > prev-history.json
