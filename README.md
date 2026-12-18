@@ -49,6 +49,10 @@ flowchart LR
     EP -->|Kafka protocol, SASL_SSL| ES[["Fabric Eventstream<br/>es_duckomo_telemetry"]]
     ES --> EH[("Eventhouse (KQL)<br/>robot_telemetry_raw")]
     ES --> LH[("Lakehouse Bronze<br/>robot_telemetry_raw")]
+    LH --> NB["notebook<br/>nb_duckomo_medallion"]
+    NB --> SV[("Lakehouse Silver<br/>robot_state, servo_readings")]
+    SV --> NB
+    NB --> GD[("Lakehouse Gold<br/>health, alerts, walks, servo health")]
 ```
 
 Settings come from a local, git ignored `.env` (`KAFKA_BOOTSTRAP`, `KAFKA_TOPIC`, `EVENTHUB_CONNECTION_STRING`), copied from the Eventstream source's Kafka keys:
@@ -73,6 +77,8 @@ robot_telemetry_raw
 | summarize frames = count(), first_seen = min(ts), last_seen = max(ts), max_seq = max(toint(seq)), fall_frames = countif(fallen) by device_id, source, policy
 ```
 
+The notebook [`nb_duckomo_medallion`](fabric/notebooks/nb_duckomo_medallion.ipynb) builds the Silver and Gold lakehouses from Bronze on a schedule, with the same rules as the local Spark pipeline: it is generated from `streaming/`, so the two never drift apart. Setup in [docs/FABRIC.md](docs/FABRIC.md).
+
 The Fabric workspaces follow a dev, test and prod layout promoted through a deployment pipeline, with separate Bronze, Silver and Gold lakehouses.
 
 ## Digital twin
@@ -88,7 +94,7 @@ While the physical duck is on its way, Duckomo™ learns in simulation. The walk
 | [Decision records](docs/adr/) | why MQTT, why the envelope, why Delta, why Terraform |
 | [Runbook](docs/RUNBOOK.md) | start, stop, health checks, troubleshooting, recovery |
 | [Robot day one](docs/ROBOT_DAY_ONE.md) | from the box to live frames: first contact preflight, SSH stream, edge service on the robot |
-| [Fabric queries](docs/FABRIC.md) | KQL for the Eventhouse: Silver view, health, alerts, walks, data quality and the Activator fall trigger |
+| [Fabric](docs/FABRIC.md) | KQL for the Eventhouse (Silver view, health, alerts, walks, data quality, Activator fall trigger) and the Silver and Gold lakehouse notebook |
 | [Environments](docs/ENVIRONMENTS.md) | dev, QA, UAT and prod: where each runs and how work is promoted |
 | [Roadmap](docs/ROADMAP.md) | phases, data products, content plan |
 | [Contributing](CONTRIBUTING.md) | setup, branching, commits, pull requests |
@@ -179,7 +185,8 @@ robotctl monitor --json | python edge_publisher.py --sink mqtt --mqtt-host <lapt
 simulator/   WonderDuck robot.state simulator (same format as robotctl monitor --json)
 edge/        edge publisher: envelope, MQTT or Kafka (Fabric, Event Hubs), store and forward
 bridge/      MQTT to Kafka / Azure Event Hubs forwarder
-streaming/   normalizer, Spark Structured Streaming job, lake inspection tool
+streaming/   normalizer, Spark Structured Streaming job, Fabric batch jobs, lake inspection tool
+fabric/      Eventhouse KQL and the generated Silver and Gold notebook for Fabric lakehouses
 tests/       contract tests for the simulator and the edge envelope
 scripts/     end to end smoke test used by CI
 docs/        architecture, data contract, ADRs, runbook, roadmap
@@ -188,7 +195,7 @@ docs/        architecture, data contract, ADRs, runbook, roadmap
 ## Roadmap
 
 - [x] Phase 1: local pipeline on the robot's native telemetry format
-- [ ] Phase 2: Microsoft Fabric (Eventstream, Eventhouse and Bronze live; Silver, Gold, realtime dashboard and Activator alerts next), Azure Event Hubs, Databricks
+- [ ] Phase 2: Microsoft Fabric (Eventstream, Eventhouse, Bronze, realtime dashboard and Activator fall alerts live; Silver and Gold notebook ready to schedule), Azure Event Hubs, Databricks
 - [ ] Phase 3: live robot connected end to end
 - [ ] Phase 4: servo health trends, gait metrics, walk sessions
 - [ ] Phase 5: sim to real drift analysis, anomaly detection, natural language Q&A over Gold

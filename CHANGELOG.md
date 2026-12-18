@@ -9,7 +9,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semant
 - UAT now measures `gold.walk_sessions` (count, walks with a fall, average and longest walk, displacement) with a gate that walks are built; `make twin` replays with robot clock time
 - Fabric KQL pack (`fabric/kql`, `docs/FABRIC.md`): a `RobotState()` function over `robot_telemetry_raw` with the Silver quality rules and dedupe, plus device health, alerts, walk sessions, data quality, edge sequence gaps and an Activator fall trigger, with tests that keep thresholds and quality codes in step with the Spark pipeline
 - `gold.servo_health_daily`: daily batch job (`streaming/servo_health_daily.py`, `make servo-health`) with temperature, current, tracking error, load and moving share per device, joint and day, plus drift against the previous 7 days; it overwrites only the recomputed days, so reruns and backfills are safe, and the end to end smoke test runs it
+- Fabric Silver and Gold notebook (`fabric/notebooks/nb_duckomo_medallion.ipynb`): reads the Eventstream Bronze table and writes `robot_state` and `servo_readings` to the Silver lakehouse and `device_health_1m`, `alerts`, `walk_sessions` and `servo_health_daily` to the Gold lakehouse, overwriting only the last few days so scheduled runs and reruns are safe. It is generated from `streaming/` by `scripts/build_fabric_notebook.py` (`make fabric-notebook`), and a test fails when it is out of date
+- `streaming/fabric_batch.py`: the Eventstream table adapter (payload as a struct or a JSON string) and the batch Silver and Gold steps, with Spark tests in the QA Spark job
 ### Changed
+- `gold.device_health_1m` and `gold.alerts` are built by `to_device_health_1m()` and `to_alerts()` in `streaming/telemetry_stream.py`, so the streaming job and the Fabric notebook share them
 - The edge publisher runs on Python 3.8 or newer, since it runs on the robot's own Python
 - README: a live stream command for Windows (`cmd /c` with `python -u`), since Windows PowerShell holds back piped output until the simulator exits
 
