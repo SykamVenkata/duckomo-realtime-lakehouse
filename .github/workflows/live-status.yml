@@ -1,0 +1,84 @@
+# Live status for https://duckomo.com: every hour, run the seeded simulator through the same
+# Bronze, contract and Spark Silver path as UAT (scripts/uat.sh), then publish the numbers as
+# status.json and history.json on the live-status branch. The site reads those two files.
+# Telemetry is simulated until the real robot streams. Nothing is deployed and no secrets are
+# used beyond the built in GITHUB_TOKEN, which only writes to the live-status branch.
+name: live-status
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: live-status
+  cancel-in-progress: false
+
+jobs:
+  live:
+    name: Hourly pipeline run for the live status
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FRAMES: "36000"
+      FAULT_RATE: "0.01"
+      HZ: "10"
+      SPARK: "true"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+          cache: pip
+      - run: pip install -r requirements-dev.txt -r qa/requirements-uat.txt
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Pipeline run (a new seed every hour)
+        id: run
+        env:
+          SEED: ${{ github.run_number }}
+        run: |
+          start=$(date +%s.%N)
+          # A failed gate is a red bar on the site, so record it and keep going.
+          bash scripts/uat.sh || echo "UAT gates failed"
+          end=$(date +%s.%N)
+          echo "elapsed=$(python -c "print(round($end - $start, 1))")" >> "$GITHUB_OUTPUT"
+
+      - name: Count tests
+        id: tests
+        run: echo "count=$(pytest --collect-only -q 2>/dev/null | grep -c '::' || true)" >> "$GITHUB_OUTPUT"
+
+      - name: Previous history
+        run: git fetch --depth 1 origin +refs/heads/live-status:refs/remotes/origin/live-status && git show origin/live-status:history.json > prev-history.json || echo "[]" > prev-history.json
+
+      - name: Build status files
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/live_status.py --report uat-report/report.json --bronze uat/bronze.jsonl \
+            --elapsed "${{ steps.run.outputs.elapsed }}" --tests "${{ steps.tests.outputs.count }}" \
+            --history-in prev-history.json --out-dir live
+
+      - name: Publish to the live-status branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git worktree add --detach ../pub
+          cd ../pub
+          if git rev-parse --verify -q origin/live-status >/dev/null; then
+            git checkout -B live-status origin/live-status
+          else
+            git checkout --orphan live-status
+            git rm -rqf .
+          fi
+          cp "$GITHUB_WORKSPACE"/live/status.json "$GITHUB_WORKSPACE"/live/history.json .
+          printf '%s\n' "Data for https://duckomo.com, written every hour by the live-status workflow on main." > README.md
+          git add status.json history.json README.md
+          git commit -qm "live status $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push origin live-status
