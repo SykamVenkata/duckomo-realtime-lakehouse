@@ -1,0 +1,41 @@
+{
+ "updated": "2026-12-18T06:51:57Z",
+ "configured": true,
+ "ok": true,
+ "errors": [],
+ "stream": {
+  "state": "idle",
+  "last_event": "2026-12-18T03:28:12Z",
+  "minutes_since": 204,
+  "events_1h": 0,
+  "events_24h": 67342,
+  "total": 119114
+ },
+ "quality_24h": {
+  "frames_24h": 67205,
+  "valid_24h": 66770,
+  "pass_rate": 99.35
+ },
+ "alerts_24h": {
+  "fall": 100,
+  "tilt": 0,
+  "overheat": 54,
+  "low_voltage": 12
+ },
+ "items": {
+  "eventstreams": 1,
+  "eventhouses": 1,
+  "kql_databases": 1,
+  "dashboards": 1,
+  "activators": 1,
+  "lakehouses": 3,
+  "notebooks": 0,
+  "pipelines": 0
+ },
+ "lakehouse": {
+  "state": "not_scheduled",
+  "last_run": null,
+  "status": null
+ },
+ "capacity": "running"
+}
