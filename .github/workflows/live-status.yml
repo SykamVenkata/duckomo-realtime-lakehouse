@@ -1,8 +1,10 @@
 # Live status for https://duckomo.com: every hour, run the seeded simulator through the same
 # Bronze, contract and Spark Silver path as UAT (scripts/uat.sh), then publish the numbers as
 # status.json and history.json on the live-status branch. The site reads those two files.
-# Telemetry is simulated until the real robot streams. Nothing is deployed and no secrets are
-# used beyond the built in GITHUB_TOKEN, which only writes to the live-status branch.
+# Telemetry is simulated until the real robot streams. It also reads the real Fabric workspace
+# (stream freshness, quality, alerts, last notebook run) with a read only service principal that
+# is a Viewer on the workspace, and publishes only counts, states and times as fabric.json.
+# Nothing is deployed; GITHUB_TOKEN only writes to the live-status branch.
 name: live-status
 
 on:
@@ -68,6 +70,18 @@ jobs:
       - name: YouTube videos for the site
         run: python scripts/youtube_feed.py --out live/videos.json
 
+      - name: Microsoft Fabric status
+        env:
+          FABRIC_TENANT_ID: ${{ secrets.FABRIC_TENANT_ID }}
+          FABRIC_CLIENT_ID: ${{ secrets.FABRIC_CLIENT_ID }}
+          FABRIC_CLIENT_SECRET: ${{ secrets.FABRIC_CLIENT_SECRET }}
+          FABRIC_KQL_URI: ${{ secrets.FABRIC_KQL_URI }}
+          FABRIC_KQL_DB: ${{ secrets.FABRIC_KQL_DB }}
+          FABRIC_WORKSPACE_ID: ${{ secrets.FABRIC_WORKSPACE_ID }}
+        run: |
+          git show origin/live-status:fabric.json > prev-fabric.json 2>/dev/null || echo "{}" > prev-fabric.json
+          python scripts/fabric_status.py --prev prev-fabric.json --out live/fabric.json
+
       - name: Publish to the live-status branch
         run: |
           git config user.name "github-actions[bot]"
@@ -80,11 +94,11 @@ jobs:
             git checkout --orphan live-status
             git rm -rqf .
           fi
-          cp "$GITHUB_WORKSPACE"/live/status.json "$GITHUB_WORKSPACE"/live/history.json .
+          cp "$GITHUB_WORKSPACE"/live/status.json "$GITHUB_WORKSPACE"/live/history.json "$GITHUB_WORKSPACE"/live/fabric.json .
           # Keep the previous videos.json when the feed could not be read this hour.
           if [ -f "$GITHUB_WORKSPACE"/live/videos.json ]; then cp "$GITHUB_WORKSPACE"/live/videos.json .; fi
           printf '%s\n' "Data for https://duckomo.com, written every hour by the live-status workflow on main." > README.md
-          git add status.json history.json README.md
+          git add status.json history.json fabric.json README.md
           if [ -f videos.json ]; then git add videos.json; fi
           git commit -qm "live status $(date -u +%Y-%m-%dT%H:%MZ)"
           git push origin live-status
