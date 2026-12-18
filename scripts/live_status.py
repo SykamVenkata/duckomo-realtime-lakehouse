@@ -79,8 +79,8 @@ def telemetry(bronze_path):
                     continue
                 seen.add(key)
                 status = p["servo_status"]
-                volts = [s["voltage"] for s in status if isinstance(s.get("voltage"), (int, float))]
-                temps = [s["temperature"] for s in status if isinstance(s.get("temperature"), (int, float))]
+                volts = [s["voltage"] for s in status if isinstance(s.get("voltage"), int | float)]
+                temps = [s["temperature"] for s in status if isinstance(s.get("temperature"), int | float)]
                 gz = float(p["safety"]["gravity"][2])
                 fallen = bool(p["safety"]["fallen"])
                 hz = float(p["loop"]["hz"])
