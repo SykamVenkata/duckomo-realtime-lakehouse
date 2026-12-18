@@ -65,6 +65,9 @@ jobs:
             --elapsed "${{ steps.run.outputs.elapsed }}" --tests "${{ steps.tests.outputs.count }}" \
             --history-in prev-history.json --out-dir live
 
+      - name: YouTube videos for the site
+        run: python scripts/youtube_feed.py --out live/videos.json
+
       - name: Publish to the live-status branch
         run: |
           git config user.name "github-actions[bot]"
@@ -78,7 +81,10 @@ jobs:
             git rm -rqf .
           fi
           cp "$GITHUB_WORKSPACE"/live/status.json "$GITHUB_WORKSPACE"/live/history.json .
+          # Keep the previous videos.json when the feed could not be read this hour.
+          if [ -f "$GITHUB_WORKSPACE"/live/videos.json ]; then cp "$GITHUB_WORKSPACE"/live/videos.json .; fi
           printf '%s\n' "Data for https://duckomo.com, written every hour by the live-status workflow on main." > README.md
           git add status.json history.json README.md
+          if [ -f videos.json ]; then git add videos.json; fi
           git commit -qm "live status $(date -u +%Y-%m-%dT%H:%MZ)"
           git push origin live-status
