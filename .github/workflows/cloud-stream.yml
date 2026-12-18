@@ -1,0 +1,70 @@
+# Hourly cloud stream into Microsoft Fabric: every hour, run the seeded simulator in real time
+# for 10 minutes and send it through the edge publisher to the Eventstream custom endpoint
+# (Kafka protocol), exactly as the robot will. This keeps the real Eventstream, Eventhouse,
+# dashboard and alerts moving without a laptop left on. The live-status run at :17 then reads
+# the fresh data from Fabric for https://duckomo.com.
+#
+# Frames are tagged device_id duck-sim-cloud and source duck_simulator_cloud, so they never
+# pass for the real robot. When the real duck streams, turn this workflow off.
+#
+# Secrets: KAFKA_BOOTSTRAP, KAFKA_TOPIC, EVENTHUB_CONNECTION_STRING (Eventstream, Kafka tab,
+# SAS key authentication). Without them the run only says so and stops.
+name: cloud-stream
+
+on:
+  schedule:
+    - cron: "5 * * * *"
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "How many minutes to stream"
+        default: "10"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloud-stream
+  cancel-in-progress: false
+
+jobs:
+  stream:
+    name: Stream the simulator into Fabric Eventstream
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      KAFKA_BOOTSTRAP: ${{ secrets.KAFKA_BOOTSTRAP }}
+      KAFKA_TOPIC: ${{ secrets.KAFKA_TOPIC }}
+      EVENTHUB_CONNECTION_STRING: ${{ secrets.EVENTHUB_CONNECTION_STRING }}
+      HZ: "10"
+      MINUTES: ${{ github.event.inputs.minutes || '10' }}
+    steps:
+      - name: Check the Eventstream settings
+        id: cfg
+        run: |
+          if [ -z "$KAFKA_BOOTSTRAP" ] || [ -z "$KAFKA_TOPIC" ] || [ -z "$EVENTHUB_CONNECTION_STRING" ]; then
+            echo "Eventstream secrets are not set, nothing to stream."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v7
+        if: steps.cfg.outputs.ok == 'true'
+      - uses: actions/setup-python@v7
+        if: steps.cfg.outputs.ok == 'true'
+        with:
+          python-version-file: .python-version
+          cache: pip
+      - if: steps.cfg.outputs.ok == 'true'
+        run: pip install -r edge/requirements.txt
+      - name: Stream for ${{ env.MINUTES }} minutes
+        if: steps.cfg.outputs.ok == 'true'
+        run: |
+          count=$(python -c "print(int(float('$MINUTES') * 60 * float('$HZ')))")
+          echo "Streaming $count frames at $HZ Hz"
+          python simulator/duck_simulator.py --seed "${{ github.run_number }}" --hz "$HZ" --count "$count" --fault-rate 0.002 \
+            | python edge/edge_publisher.py --sink kafka --device-id duck-sim-cloud --source duck_simulator_cloud \
+                --spool "$RUNNER_TEMP/spool.jsonl"
+          if [ -s "$RUNNER_TEMP/spool.jsonl" ]; then
+            echo "::warning::$(wc -l < "$RUNNER_TEMP/spool.jsonl") envelopes could not be sent and stayed in the spool"
+          fi
