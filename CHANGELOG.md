@@ -19,6 +19,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semant
 - `gold.device_health_1m` and `gold.alerts` are built by `to_device_health_1m()` and `to_alerts()` in `streaming/telemetry_stream.py`, so the streaming job and the Fabric notebook share them
 - The edge publisher runs on Python 3.8 or newer, since it runs on the robot's own Python
 - README: a live stream command for Windows (`cmd /c` with `python -u`), since Windows PowerShell holds back piped output until the simulator exits
+- Simulator gait cycle: while walking or turning, the leg servos follow a periodic stride (1.5 Hz, 60% stance, a slight crouch) with the left and right legs half a stride apart, knees folding in swing and ankles lifting the toe; the trunk sways over the stance foot and nods once per step, and the IMU quaternion and gyro roll and pitch rates carry that motion. The stride phase only advances while stepping and blends in and out over 0.4 s, so starts and stops have no jumps. Frame format and data contract are unchanged; seeded runs give different numbers than before, and long mixed runs now peak a few degrees hotter because the crouched knee carries more load
 
 ## [0.2.0] - 2026-12-14
 ### Added
