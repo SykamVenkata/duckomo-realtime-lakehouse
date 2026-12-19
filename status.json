@@ -1,15 +1,15 @@
 {
- "updated": "2026-12-19T06:10:31Z",
+ "updated": "2026-12-19T11:58:02Z",
  "source": "simulated",
  "note": "Hourly seeded simulator run through the Bronze, Silver and Gold code. Telemetry is simulated until the real robot streams.",
  "run": {
   "ok": true,
-  "url": "https://github.com/SykamVenkata/duckomo-realtime-lakehouse/actions/runs/50452695326",
-  "seed": 8,
+  "url": "https://github.com/SykamVenkata/duckomo-realtime-lakehouse/actions/runs/50484375156",
+  "seed": 9,
   "frames": 36000,
   "sim_minutes": 60.0,
-  "elapsed_s": 24.1,
-  "frames_per_s": 1494,
+  "elapsed_s": 21.0,
+  "frames_per_s": 1714,
   "gates_passed": 8,
   "gates_total": 8,
   "gates": [
@@ -48,43 +48,43 @@
   ]
  },
  "quality": {
-  "bronze_lines": 36369,
-  "clean_frames": 35274,
-  "pass_rate": 96.99,
-  "flagged": 1095,
-  "repeated": 369,
+  "bronze_lines": 36375,
+  "clean_frames": 35301,
+  "pass_rate": 97.05,
+  "flagged": 1074,
+  "repeated": 375,
   "contract_violations": 0,
   "seq_gaps": 0,
   "issues": {
    "unparseable": 369,
-   "imu_missing": 363,
-   "servo_temp_out_of_range": 363
+   "imu_missing": 355,
+   "servo_temp_out_of_range": 350
   }
  },
  "silver": {
   "rows": 36000,
-  "duplicates_removed": 369,
-  "valid_rows": 35274,
-  "servo_rows": 539637,
-  "walks": 94,
-  "walks_with_falls": 61,
-  "avg_walk_s": 28.5,
-  "longest_walk_s": 128.7,
+  "duplicates_removed": 375,
+  "valid_rows": 35301,
+  "servo_rows": 539740,
+  "walks": 80,
+  "walks_with_falls": 64,
+  "avg_walk_s": 36.1,
+  "longest_walk_s": 131.6,
   "alerts": {
-   "FALL_DETECTED": 601,
-   "SERVO_OVERHEAT": 1993,
-   "LOW_VOLTAGE": 3458
+   "FALL_DETECTED": 744,
+   "SERVO_OVERHEAT": 3497,
+   "LOW_VOLTAGE": 3873
   }
  },
  "telemetry": {
-  "frames": 34905,
-  "min_supply_v": 6.86,
+  "frames": 34926,
+  "min_supply_v": 6.8,
   "max_servo_c": 69,
   "max_tilt_deg": 89.9,
-  "falls": 112,
-  "missed_ticks": 370,
+  "falls": 154,
+  "missed_ticks": 379,
   "avg_loop_hz": 49.7,
-  "distance_m": 218.2
+  "distance_m": 235.8
  },
  "engineering": {
   "merged_prs_7d": 23,
@@ -103,13 +103,13 @@
    "url": "https://github.com/SykamVenkata/duckomo-realtime-lakehouse/commit/53b3d34a2dde1e12d5662f4167a0d53eb0750bb2"
   },
   "main_checks": {
-   "passed": 13,
-   "total": 13
+   "passed": 15,
+   "total": 15
   },
   "tests": 92
  },
  "history_summary": {
-  "runs": 8,
-  "healthy": 8
+  "runs": 9,
+  "healthy": 9
  }
 }
