@@ -48,7 +48,7 @@ jobs:
           cache: pip
       - run: pip install -r requirements-dev.txt
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         if: inputs.spark
         with:
           distribution: temurin
@@ -63,7 +63,7 @@ jobs:
           SPARK: ${{ inputs.spark }}
         run: bash scripts/uat.sh
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: uat-report-${{ github.run_number }}
