@@ -1,12 +1,12 @@
 {
- "updated": "2026-12-22T07:31:43Z",
+ "updated": "2026-12-22T07:54:29Z",
  "configured": true,
  "ok": true,
  "errors": [],
  "stream": {
   "state": "idle",
   "last_event": "2026-12-22T04:00:56Z",
-  "minutes_since": 211,
+  "minutes_since": 234,
   "events_1h": 0,
   "events_24h": 18049,
   "total": 222527
