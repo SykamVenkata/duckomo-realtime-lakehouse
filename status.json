@@ -1,15 +1,15 @@
 {
- "updated": "2026-12-23T13:40:33Z",
+ "updated": "2026-12-23T19:56:58Z",
  "source": "simulated",
  "note": "Hourly seeded simulator run through the Bronze, Silver and Gold code. Telemetry is simulated until the real robot streams.",
  "run": {
   "ok": true,
-  "url": "https://github.com/SykamVenkata/duckomo-realtime-lakehouse/actions/runs/51346131729",
-  "seed": 28,
+  "url": "https://github.com/SykamVenkata/duckomo-realtime-lakehouse/actions/runs/51424569759",
+  "seed": 29,
   "frames": 36000,
   "sim_minutes": 60.0,
-  "elapsed_s": 30.2,
-  "frames_per_s": 1192,
+  "elapsed_s": 17.1,
+  "frames_per_s": 2105,
   "gates_passed": 8,
   "gates_total": 8,
   "gates": [
@@ -48,43 +48,43 @@
   ]
  },
  "quality": {
-  "bronze_lines": 36353,
-  "clean_frames": 35315,
-  "pass_rate": 97.14,
-  "flagged": 1038,
-  "repeated": 353,
+  "bronze_lines": 36344,
+  "clean_frames": 35220,
+  "pass_rate": 96.91,
+  "flagged": 1124,
+  "repeated": 344,
   "contract_violations": 0,
   "seq_gaps": 0,
   "issues": {
-   "servo_temp_out_of_range": 374,
-   "unparseable": 339,
-   "imu_missing": 325
+   "servo_temp_out_of_range": 380,
+   "unparseable": 373,
+   "imu_missing": 371
   }
  },
  "silver": {
   "rows": 36000,
-  "duplicates_removed": 353,
-  "valid_rows": 35315,
-  "servo_rows": 539836,
-  "walks": 103,
-  "walks_with_falls": 66,
-  "avg_walk_s": 24.1,
-  "longest_walk_s": 180.4,
+  "duplicates_removed": 344,
+  "valid_rows": 35220,
+  "servo_rows": 539185,
+  "walks": 107,
+  "walks_with_falls": 62,
+  "avg_walk_s": 23.4,
+  "longest_walk_s": 98.8,
   "alerts": {
-   "FALL_DETECTED": 525,
-   "SERVO_OVERHEAT": 4118,
-   "LOW_VOLTAGE": 1925
+   "FALL_DETECTED": 608,
+   "SERVO_OVERHEAT": 4933,
+   "LOW_VOLTAGE": 1724
   }
  },
  "telemetry": {
-  "frames": 34962,
+  "frames": 34876,
   "min_supply_v": 6.92,
-  "max_servo_c": 70,
+  "max_servo_c": 73,
   "max_tilt_deg": 89.9,
-  "falls": 113,
-  "missed_ticks": 348,
+  "falls": 110,
+  "missed_ticks": 362,
   "avg_loop_hz": 49.7,
-  "distance_m": 206.1
+  "distance_m": 208.7
  },
  "engineering": {
   "merged_prs_7d": 6,
@@ -109,7 +109,7 @@
   "tests": 92
  },
  "history_summary": {
-  "runs": 28,
-  "healthy": 28
+  "runs": 29,
+  "healthy": 29
  }
 }
