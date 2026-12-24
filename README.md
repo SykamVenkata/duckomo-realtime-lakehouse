@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/SykamVenkata/duckomo-realtime-lakehouse/actions/workflows/ci.yml/badge.svg)](https://github.com/SykamVenkata/duckomo-realtime-lakehouse/actions/workflows/ci.yml) ![License: MIT (code)](https://img.shields.io/badge/license-MIT%20%28code%29-blue) ![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB) ![Spark 3.5](https://img.shields.io/badge/Spark-3.5-E25A1C) ![Delta Lake 3.2](https://img.shields.io/badge/Delta%20Lake-3.2-00ADD8) ![Kafka](https://img.shields.io/badge/Kafka-3.9-231F20)
 
-**Duckomo™** is my small walking robot duck, and this repo is the realtime data platform built around it. Every frame the robot's control runtime produces (15 joints, servo temperatures and currents, IMU orientation, odometry, fall state) is captured at the edge, streamed through MQTT and Kafka, and modelled into a Bronze, Silver and Gold lakehouse with data quality checks and live alerts.
+**Duckomo™** is my small walking robot duck, and this repo is the realtime data platform built around him. Every frame the robot's control runtime produces (15 joints, servo temperatures and currents, IMU orientation, odometry, fall state) is captured at the edge, streamed through MQTT and Kafka, and modelled into a Bronze, Silver and Gold lakehouse with data quality checks and live alerts.
 
 **Created and maintained by [Narendra Sykam](https://www.linkedin.com/in/vnarendrasykam/)**, Senior Data Engineer. Duckomo™ is my personal open source data engineering project.
 
@@ -85,7 +85,7 @@ The Fabric workspaces follow a dev, test and prod layout promoted through a depl
 
 ## Digital twin
 
-While the physical duck is on its way, Duckomo™ learns in simulation. The walking policy is trained with Hiwonder's open source [wonderduck_rl](https://github.com/Hiwonder/wonderduck_rl) (MuJoCo Warp, PPO): 3,000 iterations on a laptop RTX 4070, exported to ONNX and replayed in the browser viewer. The [twin publisher](docs/TWIN.md) replays a recorded rollout of the simulated duck's joints, IMU and fall state as `robot.state` frames, so the trained gait itself feeds the lakehouse.
+Duckomo™ also learns new skills in simulation before trying them for real. The walking policy is trained with Hiwonder's open source [wonderduck_rl](https://github.com/Hiwonder/wonderduck_rl) (MuJoCo Warp, PPO): 3,000 iterations on a laptop RTX 4070, exported to ONNX and replayed in the browser viewer. The [twin publisher](docs/TWIN.md) replays a recorded rollout of the simulated duck's joints, IMU and fall state as `robot.state` frames, so the trained gait itself feeds the lakehouse.
 
 ## Documentation
 
