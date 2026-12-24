@@ -32,6 +32,31 @@ robotctl monitor --json  ──►  edge publisher  ──MQTT──►  bridge 
 | 3. Robot live and reveal | about Dec 21 to 26 | Real robot connected end to end, reveal video, repo made public |
 | 4. Data products | January | Servo health trends (temperature and current drift), gait metrics, walk session summaries, odometry path maps |
 | 5. AI on top | January onwards | Sim to real drift analysis (MuJoCo vs real telemetry), anomaly detection on servo health, natural language Q&A over Gold tables with Azure OpenAI |
+| 6. Duckomo™ talks | after the live Fabric stream | A voice agent on the robot: ask Duckomo™ questions out loud, get spoken answers grounded in its own live telemetry, and give safe movement commands (see [Voice agent](#voice-agent-phase-6)) |
+
+## Voice agent (phase 6)
+
+Duckomo™ already has the hardware for a conversation: a microphone in the head, a speaker, a camera, WiFi and a Linux board. Phase 6 adds a loop that listens, understands, acts and speaks.
+
+```
+head mic ──► speech to text ──► Claude (Anthropic API) ──► text to speech ──► speaker
+                                     │  tool calls
+                   ┌─────────────────┼──────────────────┐
+                   ▼                 ▼                  ▼
+          query live telemetry   safe movement    read robot status
+          (Fabric Eventhouse     (small allow     (battery, servo
+           KQL, Gold tables)      list, capped)    temps, fall state)
+```
+
+Design rules:
+
+1. **Heavy work off the robot.** The RK3566 has under 1 GB of RAM, so speech recognition, the model call and text to speech run in the cloud or on the laptop. The robot handles audio in, audio out and motion.
+2. **Answers come from the pipeline.** "How hot is your right knee?" is answered by a KQL query over the same tables the dashboard uses, not guessed.
+3. **Motion stays behind the robot's own safety.** A short allow list of tools (walk, stop, sit, nod) with capped speed and duration. The runtime's deadman and fall safety are never bypassed, and "stop" always wins.
+4. **Secrets stay out of git.** The API key lives in the same local `.env` as the Eventstream keys, on the laptop or robot only.
+5. **Honest branding.** Credit the model provider as a tool ("built with Claude"); Duckomo™ is not an Anthropic product, partnership or endorsement.
+
+Definition of done: Duckomo™ answers three questions about its own live data out loud, and walks forward and stops on voice command, with the whole conversation logged as events in Bronze.
 
 ## Data products
 
