@@ -1,15 +1,15 @@
 {
- "updated": "2026-12-24T00:16:57Z",
+ "updated": "2026-12-24T06:09:42Z",
  "source": "simulated",
  "note": "Hourly seeded simulator run through the Bronze, Silver and Gold code. Telemetry is simulated until the real robot streams.",
  "run": {
   "ok": true,
-  "url": "https://github.com/SykamVenkata/duckomo-realtime-lakehouse/actions/runs/51471294133",
-  "seed": 30,
+  "url": "https://github.com/SykamVenkata/duckomo-realtime-lakehouse/actions/runs/51523831077",
+  "seed": 31,
   "frames": 36000,
   "sim_minutes": 60.0,
-  "elapsed_s": 30.1,
-  "frames_per_s": 1196,
+  "elapsed_s": 31.8,
+  "frames_per_s": 1132,
   "gates_passed": 8,
   "gates_total": 8,
   "gates": [
@@ -48,47 +48,47 @@
   ]
  },
  "quality": {
-  "bronze_lines": 36368,
-  "clean_frames": 35296,
-  "pass_rate": 97.05,
-  "flagged": 1072,
-  "repeated": 368,
+  "bronze_lines": 36358,
+  "clean_frames": 35312,
+  "pass_rate": 97.12,
+  "flagged": 1046,
+  "repeated": 358,
   "contract_violations": 0,
   "seq_gaps": 0,
   "issues": {
-   "servo_temp_out_of_range": 365,
-   "imu_missing": 358,
-   "unparseable": 349
+   "unparseable": 361,
+   "servo_temp_out_of_range": 355,
+   "imu_missing": 330
   }
  },
  "silver": {
   "rows": 36000,
-  "duplicates_removed": 368,
-  "valid_rows": 35296,
-  "servo_rows": 539920,
-  "walks": 96,
-  "walks_with_falls": 70,
-  "avg_walk_s": 28.1,
-  "longest_walk_s": 174.8,
+  "duplicates_removed": 358,
+  "valid_rows": 35312,
+  "servo_rows": 539600,
+  "walks": 74,
+  "walks_with_falls": 53,
+  "avg_walk_s": 38.4,
+  "longest_walk_s": 202.3,
   "alerts": {
-   "FALL_DETECTED": 619,
-   "SERVO_OVERHEAT": 4508,
-   "LOW_VOLTAGE": 3541
+   "FALL_DETECTED": 608,
+   "SERVO_OVERHEAT": 3599,
+   "LOW_VOLTAGE": 4005
   }
  },
  "telemetry": {
-  "frames": 34928,
-  "min_supply_v": 6.85,
-  "max_servo_c": 70,
-  "max_tilt_deg": 89.9,
-  "falls": 122,
-  "missed_ticks": 379,
+  "frames": 34954,
+  "min_supply_v": 6.82,
+  "max_servo_c": 72,
+  "max_tilt_deg": 89.8,
+  "falls": 127,
+  "missed_ticks": 348,
   "avg_loop_hz": 49.7,
-  "distance_m": 225.1
+  "distance_m": 230.3
  },
  "engineering": {
-  "merged_prs_7d": 7,
-  "merged_prs_total": 40,
+  "merged_prs_7d": 8,
+  "merged_prs_total": 41,
   "open_prs": 4,
   "stars": 2,
   "latest_release": {
@@ -97,10 +97,10 @@
    "url": "https://github.com/SykamVenkata/duckomo-realtime-lakehouse/releases/tag/v0.2.0"
   },
   "last_commit": {
-   "sha": "c5b0f02",
-   "date": "2026-12-23T21:17:53Z",
-   "message": "README: creator and maintainer line (#51)",
-   "url": "https://github.com/SykamVenkata/duckomo-realtime-lakehouse/commit/c5b0f02e1c773e8374ae3e2791b2d313be98e888"
+   "sha": "cfc0386",
+   "date": "2026-12-24T03:52:35Z",
+   "message": "Roadmap: phase 6 voice agent (#52)",
+   "url": "https://github.com/SykamVenkata/duckomo-realtime-lakehouse/commit/cfc038629998f1e4ea680fd1cacad07f169894ed"
   },
   "main_checks": {
    "passed": 3,
@@ -109,7 +109,7 @@
   "tests": 92
  },
  "history_summary": {
-  "runs": 30,
-  "healthy": 30
+  "runs": 31,
+  "healthy": 31
  }
 }
