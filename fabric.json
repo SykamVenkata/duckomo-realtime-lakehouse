@@ -1,25 +1,25 @@
 {
- "updated": "2026-12-25T00:12:14Z",
+ "updated": "2026-12-25T05:54:38Z",
  "configured": true,
  "ok": true,
  "errors": [],
  "stream": {
   "state": "idle",
-  "last_event": "2026-12-24T22:55:53Z",
-  "minutes_since": 76,
+  "last_event": "2026-12-25T03:09:44Z",
+  "minutes_since": 165,
   "events_1h": 0,
-  "events_24h": 27159,
-  "total": 285757
+  "events_24h": 24055,
+  "total": 291767
  },
  "quality_24h": {
-  "frames_24h": 27101,
-  "valid_24h": 26958,
-  "pass_rate": 99.47
+  "frames_24h": 24000,
+  "valid_24h": 23849,
+  "pass_rate": 99.37
  },
  "alerts_24h": {
   "fall": 35,
   "tilt": 0,
-  "overheat": 20,
+  "overheat": 10,
   "low_voltage": 0
  },
  "items": {
