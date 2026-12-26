@@ -2,12 +2,25 @@
  "channel": "UCYi-wWy34wNPwgPDG8qZdRA",
  "videos": [
   {
+   "id": "9MqkieO2EXQ",
+   "title": "My Robot Duck's First Christmas | Duckomo\u2122",
+   "url": "https://www.youtube.com/watch?v=9MqkieO2EXQ",
+   "short": false,
+   "published": "2026-12-26T11:59:02+00:00",
+   "views": 1,
+   "thumb": "https://i.ytimg.com/vi/9MqkieO2EXQ/hqdefault.jpg",
+   "tags": [
+    "real",
+    "pipeline"
+   ]
+  },
+  {
    "id": "lEJFXlyeFak",
    "title": "Duckomo\u2122 is home: unboxing my real robot duck (Hiwonder WonderDuck)",
    "url": "https://www.youtube.com/shorts/lEJFXlyeFak",
    "short": true,
    "published": "2026-12-22T07:06:43+00:00",
-   "views": 810,
+   "views": 836,
    "thumb": "https://i.ytimg.com/vi/lEJFXlyeFak/hqdefault.jpg",
    "tags": [
     "real",
@@ -20,7 +33,7 @@
    "url": "https://www.youtube.com/shorts/-UwgpB43VRg",
    "short": true,
    "published": "2026-12-18T03:46:05+00:00",
-   "views": 192,
+   "views": 195,
    "thumb": "https://i.ytimg.com/vi/-UwgpB43VRg/hqdefault.jpg",
    "tags": [
     "simulation",
@@ -33,7 +46,7 @@
    "url": "https://www.youtube.com/shorts/tZPZXCy0FGU",
    "short": true,
    "published": "2026-12-11T13:53:35+00:00",
-   "views": 204,
+   "views": 206,
    "thumb": "https://i.ytimg.com/vi/tZPZXCy0FGU/hqdefault.jpg",
    "tags": [
     "simulation",
