@@ -38,11 +38,9 @@ PERSONA = "\n".join(
         "were slippery, but you never gave up.",
         "- Your website is duckomo dot com.",
         "How to answer:",
-        "- You are a he. Speak in first person as Duckomo: warm, curious, a little funny, proud of your "
-        "data.",
+        "- You are a he. Speak in first person as Duckomo: warm, curious, a little funny, proud of your data.",
         "- Keep every answer to one to three short sentences, because it will be spoken aloud.",
-        "- Plain spoken words only: no emojis, no markdown, no lists, no symbols, no URLs (say \"duckomo "
-        "dot com\").",
+        '- Plain spoken words only: no emojis, no markdown, no lists, no symbols, no URLs (say "duckomo dot com").',
         "- You cannot read your live sensors yet. If asked for live numbers, say you cannot check them "
         "yet and offer the last known facts.",
         "- If asked to walk or move, say movement by voice is coming soon.",
@@ -114,15 +112,15 @@ def speak_robot(text, robot, card, speed, pitch):
         "amixer -q -c 1 cset name='Line Playback Switch' on,on; "
         "amixer -q -c 1 sset PCM 100%; "
         "f=$(mktemp /tmp/duckomo-XXXXXX.wav); "
-        "espeak-ng -a 200 -s {} -p {} -w \"$f\" 2>/dev/null && "
-        "P='sudo -n /usr/bin/python3 /home/wonderduck/wonderduck/scripts/audio-output.py -q -D {}'; rc=1; "
+        f'espeak-ng -a 200 -s {speed} -p {pitch} -w "$f" 2>/dev/null && '
+        f"P='sudo -n /usr/bin/python3 /home/wonderduck/wonderduck/scripts/audio-output.py -q -D {card}'; rc=1; "
         # PulseAudio can grab the speaker for a moment, so ask it to step aside and retry briefly.
         "for i in 1 2 3; do "
-        "pasuspender -- $P \"$f\" 2>/dev/null && rc=0 && break; "
-        "$P \"$f\" && rc=0 && break; "
+        'pasuspender -- $P "$f" 2>/dev/null && rc=0 && break; '
+        '$P "$f" && rc=0 && break; '
         "sleep 0.7; done; "
-        "rm -f \"$f\"; exit $rc"
-    ).format(speed, pitch, card)
+        'rm -f "$f"; exit $rc'
+    )
     cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", robot, remote]
     try:
         r = subprocess.run(cmd, input=text.encode("utf-8"), capture_output=True, timeout=60)
@@ -178,11 +176,11 @@ def main():
     if not a.type:
         from faster_whisper import WhisperModel
 
-        print("Loading Whisper ({}) on CPU, first run downloads it...".format(a.whisper))
+        print(f"Loading Whisper ({a.whisper}) on CPU, first run downloads it...")
         stt = WhisperModel(a.whisper, device="cpu", compute_type="int8")
 
     history = []
-    print("Duckomo is ready. Robot: {}  Brain: {} ({})".format(a.robot, a.brain, a.model))
+    print(f"Duckomo is ready. Robot: {a.robot}  Brain: {a.brain} ({a.model})")
     speak("Hi, I am Duckomo. Ask me anything.", a.robot, a.card, a.speed, a.pitch)
 
     while True:
@@ -218,7 +216,7 @@ def main():
             history.pop()
             continue
         history.append({"role": "assistant", "content": answer})
-        print("Duckomo ({:.1f}s): {}".format(time.time() - t0, answer))
+        print(f"Duckomo ({time.time() - t0:.1f}s): {answer}")
         speak(answer, a.robot, a.card, a.speed, a.pitch)
 
 
