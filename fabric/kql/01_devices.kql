@@ -2,10 +2,10 @@
 // history stays in one place; the display name can change any time. Run the two commands once
 // in a KQL queryset, one at a time (select a command, then Run). Run the second one again
 // whenever a device is added or renamed.
-.create-merge table devices (device_id: string, display_name: string, kind: string, model: string, home_date: datetime)
+.create-merge table devices (device_id: string, display_name: string, device_type: string, model: string, home_date: datetime)
 
 .set-or-replace devices <|
-datatable(device_id: string, display_name: string, kind: string, model: string, home_date: datetime) [
+datatable(device_id: string, display_name: string, device_type: string, model: string, home_date: datetime) [
     "duck-01", "Duckomo™", "robot", "Hiwonder WonderDuck", datetime(2026-12-21),
     "duck-sim-cloud", "Duckomo™ cloud simulator", "simulator", "WonderDuck simulator", datetime(null)
 ]

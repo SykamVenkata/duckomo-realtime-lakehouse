@@ -7,7 +7,7 @@ The KQL in [fabric/kql](../fabric/kql) turns the raw envelopes that Eventstream 
 | File | What it gives you | Same as |
 |---|---|---|
 | `00_robot_state_function.kql` | function `RobotState(lookback)`: one row per frame with canonical columns, `dq_issues`, `is_valid` and the Silver dedupe | `silver.robot_state` |
-| `01_devices.kql` | table `devices`: a display name, kind, model and home date for each `device_id` (`duck-01` is Duckomo™), so dashboards show names while the ID stays stable | device names |
+| `01_devices.kql` | table `devices`: a display name, device type, model and home date for each `device_id` (`duck-01` is Duckomo™), so dashboards show names while the ID stays stable | device names |
 | `10_device_health_1m.kql` | frames, falls, tilt, hottest servo, lowest voltage, current and loop rate per device per minute | `gold.device_health_1m` |
 | `20_alerts.kql` | `FALL_DETECTED`, `TILT_WARNING`, `SERVO_OVERHEAT`, `LOW_VOLTAGE` per device, type and minute, plus `LOOP_OVERRUN` from the roadmap | `gold.alerts` |
 | `30_walk_sessions.kql` | one row per walk: duration, displacement, falls, hottest servo | `gold.walk_sessions` |
