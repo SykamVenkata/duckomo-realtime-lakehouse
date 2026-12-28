@@ -17,6 +17,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semant
 - Live status for https://duckomo.com: the hourly `live-status` workflow runs the seeded simulator through the UAT path (Bronze, contract checks, Spark Silver and Gold walk sessions) and `scripts/live_status.py` publishes `status.json` and `history.json` on the `live-status` branch with pipeline gates, data quality, clean frame telemetry and repository facts. Telemetry is labelled simulated until the real robot streams
 - `streaming/fabric_batch.py`: the Eventstream table adapter (payload as a struct or a JSON string) and the batch Silver and Gold steps, with Spark tests in the QA Spark job
 ### Changed
+- `edge/robot/duckomo-edge.service` matches the real WonderDuck image: it runs as `wonderduck` instead of root, sets `EDGE_SINK=kafka` and `DEVICE_ID=duck-01`, and calls `robotctl` by its full path, since it is not on `PATH`. `docs/ROBOT_DAY_ONE.md` step 5 adds `python3-venv`, `.env` ownership, the clock check and how to stop streaming. `edge/requirements.txt` installs on the robot's Python 3.8, which the newest `paho-mqtt` release does not support
 - `gold.device_health_1m` and `gold.alerts` are built by `to_device_health_1m()` and `to_alerts()` in `streaming/telemetry_stream.py`, so the streaming job and the Fabric notebook share them
 - The edge publisher runs on Python 3.8 or newer, since it runs on the robot's own Python
 - README: a live stream command for Windows (`cmd /c` with `python -u`), since Windows PowerShell holds back piped output until the simulator exits

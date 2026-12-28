@@ -63,15 +63,20 @@ Copy the publisher and its settings, then install the service:
 scp edge/edge_publisher.py edge/requirements.txt edge/robot/duckomo-edge.service <robot-user>@<robot-ip>:/tmp/
 scp .env <robot-user>@<robot-ip>:/tmp/duckomo.env
 ssh <robot-user>@<robot-ip>
+sudo apt install -y python3-venv
 sudo mkdir -p /opt/duckomo && sudo mv /tmp/edge_publisher.py /tmp/requirements.txt /opt/duckomo/
-sudo mv /tmp/duckomo.env /opt/duckomo/.env && sudo chmod 600 /opt/duckomo/.env
+sudo mv /tmp/duckomo.env /opt/duckomo/.env && sudo chown <robot-user> /opt/duckomo/.env && sudo chmod 600 /opt/duckomo/.env
 sudo python3 -m venv /opt/duckomo/.venv && sudo /opt/duckomo/.venv/bin/pip install -r /opt/duckomo/requirements.txt
 sudo mv /tmp/duckomo-edge.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now duckomo-edge
 journalctl -u duckomo-edge -f
 ```
 
-The `.env` on the robot needs `EDGE_SINK=kafka` (or `mqtt` with `MQTT_HOST` for the local stack), `DEVICE_ID=duck-01` and the Kafka keys. It is a secret: it stays on the robot and the laptop, never in git.
+The service runs as the robot user (`wonderduck` on the WonderDuck image), so that user owns `.env`. It sets `EDGE_SINK=kafka`, `DEVICE_ID=duck-01` and the path to `robotctl`, which on the WonderDuck image is `~/wonderduck/target/release/robotctl` and not on `PATH`; edit `User=` and `ROBOTCTL=` in the unit if your robot differs. The `.env` on the robot only needs the Kafka keys (or `EDGE_SINK=mqtt` with `MQTT_HOST` for the local stack). It is a secret: it stays on the robot and the laptop, never in git.
+
+The robot clock must be right, since frames are stamped with wall clock time: `timedatectl` should show `System clock synchronized: yes` and the correct universal time. The time zone does not matter (the WonderDuck image ships set to Asia/Shanghai).
+
+To stop streaming for a while: `sudo systemctl stop duckomo-edge`. To stop it starting at boot: `sudo systemctl disable duckomo-edge`.
 
 - [ ] `journalctl` shows `kafka sink ready` and no repeated errors.
 - [ ] WiFi drop test again, this time on the robot (move it out of range for 30 seconds): the log shows spooling, then the backlog is replayed; `41_edge_seq_gaps.kql` shows no losses and `late_arrival` rows appear in Silver as designed.

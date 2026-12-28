@@ -1,5 +1,5 @@
 # Duckomo edge publisher on the robot: robotctl monitor --json -> envelope v1 -> Fabric (Kafka) or MQTT.
-# Install steps are in docs/ROBOT_DAY_ONE.md. Settings come from /opt/duckomo/.env (see .env.example).
+# Install steps are in docs/ROBOT_DAY_ONE.md. Secrets come from /opt/duckomo/.env (see .env.example).
 [Unit]
 Description=Duckomo edge publisher
 Wants=network-online.target
@@ -7,16 +7,20 @@ After=network-online.target
 
 [Service]
 Type=simple
-# Uncomment and set if robotctl must run as a specific user on the robot.
-# User=<robot-user>
+# robotctl works as the normal robot user, so the publisher does not need root.
+User=wonderduck
 WorkingDirectory=/opt/duckomo
 EnvironmentFile=/opt/duckomo/.env
-# Store and forward spool survives reboots; systemd creates /var/lib/duckomo.
+# Store and forward spool survives reboots; systemd creates /var/lib/duckomo owned by the user above.
 StateDirectory=duckomo
 Environment=EDGE_SPOOL=/var/lib/duckomo/spool.jsonl
 Environment=EDGE_SOURCE=robotd.monitor
+Environment=EDGE_SINK=kafka
+Environment=DEVICE_ID=duck-01
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/bin/sh -c 'robotctl monitor --json | /opt/duckomo/.venv/bin/python /opt/duckomo/edge_publisher.py --env-file /opt/duckomo/.env'
+# On the WonderDuck image robotctl is not on PATH; it lives in the runtime's release folder.
+Environment=ROBOTCTL=/home/wonderduck/wonderduck/target/release/robotctl
+ExecStart=/bin/sh -c '"$ROBOTCTL" monitor --json | /opt/duckomo/.venv/bin/python /opt/duckomo/edge_publisher.py --env-file /opt/duckomo/.env'
 Restart=always
 RestartSec=5
 
