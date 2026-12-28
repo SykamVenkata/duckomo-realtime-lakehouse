@@ -1,2 +1,5 @@
-paho-mqtt>=2.2.0,<3
-kafka-python>=3.0.13
+# The robot runs Python 3.8, where the newest releases are not available; older lines keep the same APIs.
+paho-mqtt>=2.2.0,<3; python_version >= "3.9"
+paho-mqtt>=2.0,<3; python_version < "3.9"
+kafka-python>=3.0.13; python_version >= "3.9"
+kafka-python>=2.0.2,<3; python_version < "3.9"
