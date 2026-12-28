@@ -189,6 +189,7 @@ edge/        edge publisher: envelope, MQTT or Kafka (Fabric, Event Hubs), store
 bridge/      MQTT to Kafka / Azure Event Hubs forwarder
 streaming/   normalizer, Spark Structured Streaming job, Fabric batch jobs, lake inspection tool
 fabric/      Eventhouse KQL and the generated Silver and Gold notebook for Fabric lakehouses
+voice/       talk to Duckomo™: Whisper on the laptop, a Microsoft Foundry brain, espeak-ng on his speaker
 tests/       contract tests for the simulator and the edge envelope
 scripts/     end to end smoke test used by CI
 docs/        architecture, data contract, ADRs, runbook, roadmap
