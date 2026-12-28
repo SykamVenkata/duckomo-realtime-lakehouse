@@ -106,20 +106,23 @@ def make_brain(a):
 
 def speak_robot(text, robot, card, speed, pitch):
     """Send the text to the robot over SSH; espeak-ng makes a WAV and Hiwonder's player plays it."""
+    effect = os.getenv("VOICE_EFFECT", "pitch 700 tempo 1.15 tremolo 22 30")
     # Hiwonder's audio-output.py holds the board amplifier enable (a GPIO pin) while aplay runs.
     # Plain aplay never switches the amplifier on, so his speaker stays silent without it.
     remote = (
         "amixer -q -c 1 cset name='Line Playback Switch' on,on; "
         "amixer -q -c 1 sset PCM 100%; "
-        "f=$(mktemp /tmp/duckomo-XXXXXX.wav); "
-        f'espeak-ng -a 200 -s {speed} -p {pitch} -w "$f" 2>/dev/null && '
+        "f=$(mktemp /tmp/duckomo-XXXXXX.wav); r=$(mktemp /tmp/duckomo-XXXXXX.wav); "
+        f'espeak-ng -a 200 -s {speed} -p {pitch} -w "$r" 2>/dev/null && '
+        # His duck voice: sox shifts the pitch up and adds a quacky flutter. Without sox he uses the plain voice.
+        f'{{ sox -q "$r" "$f" {effect} 2>/dev/null || cp "$r" "$f"; }} && '
         f"P='sudo -n /usr/bin/python3 /home/wonderduck/wonderduck/scripts/audio-output.py -q -D {card}'; rc=1; "
         # PulseAudio can grab the speaker for a moment, so ask it to step aside and retry briefly.
         "for i in 1 2 3; do "
         'pasuspender -- $P "$f" 2>/dev/null && rc=0 && break; '
         '$P "$f" && rc=0 && break; '
         "sleep 0.7; done; "
-        'rm -f "$f"; exit $rc'
+        'rm -f "$f" "$r"; exit $rc'
     )
     cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", robot, remote]
     try:
@@ -162,7 +165,7 @@ def main():
     p.add_argument("--model", default=None, help="Foundry deployment name or Anthropic model")
     p.add_argument("--whisper", default=os.getenv("WHISPER_MODEL", "base.en"))
     p.add_argument("--speed", type=int, default=int(os.getenv("VOICE_SPEED", "150")))
-    p.add_argument("--pitch", type=int, default=int(os.getenv("VOICE_PITCH", "70")))
+    p.add_argument("--pitch", type=int, default=int(os.getenv("VOICE_PITCH", "80")))
     p.add_argument("--say", default=None, help="just say this sentence on Duckomo and exit (speaker test)")
     a = p.parse_args()
 

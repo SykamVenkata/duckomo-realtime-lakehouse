@@ -8,14 +8,14 @@ your voice -> Whisper (offline, on the laptop) -> brain (Microsoft Foundry) -> e
 
 * **Ears:** [faster-whisper](https://github.com/SYSTRAN/faster-whisper) runs on the laptop, so your audio never leaves it.
 * **Brain:** a model deployed in Microsoft Foundry (Azure OpenAI), called with the `openai` SDK. Anthropic is an optional alternative.
-* **Voice:** [espeak-ng](https://github.com/espeak-ng/espeak-ng) on the robot. It is formant synthesis, not a recording of any real person.
+* **Voice:** [espeak-ng](https://github.com/espeak-ng/espeak-ng) on the robot, shifted up with [SoX](https://sourceforge.net/projects/sox/) into an original cartoon duck voice (`VOICE_EFFECT`). It is formant synthesis, not a recording of any real person, and it is not modelled on any existing duck character.
 
 ## Setup
 
 **On the robot (once)**
 
 ```bash
-sudo apt install -y espeak-ng
+sudo apt install -y espeak-ng sox
 ```
 
 His speaker amplifier is switched on by a GPIO pin, and only Hiwonder's player
@@ -63,6 +63,6 @@ python -m venv .venv
 
 ## Licenses
 
-espeak-ng is GPL v3. The script runs it as a separate program and does not include its code,
-and the GPL does not cover the audio it produces.
+espeak-ng is GPL v3 and SoX is GPL v2 or later. The script runs them as separate programs and does not include their code,
+and the GPL does not cover the audio they produce.
 faster-whisper is MIT, the `openai` SDK is Apache 2.0 and the `anthropic` SDK is MIT.
