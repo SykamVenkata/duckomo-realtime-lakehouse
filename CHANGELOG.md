@@ -4,6 +4,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semant
 
 ## [Unreleased]
 ### Added
+- `fabric/kql/01_devices.kql`: a `devices` table in the Eventhouse that names each `device_id` (`duck-01` is Duckomo™, `duck-sim-cloud` is the cloud simulator). IDs never change, so history stays together; display names can change any time
 - `voice/`: Duckomo™ answers out loud from his own speaker. Whisper listens on the laptop, a model deployed in Microsoft Foundry answers in his persona, and espeak-ng speaks through Hiwonder's `audio-output.py`, which holds the speaker amplifier on while sound plays. `voice/README.md` covers the one time robot and laptop setup. His voice is an original cartoon duck voice: espeak-ng shifted up with SoX (`VOICE_EFFECT`)
 - Robot day one kit: `qa/robot_preflight.py` checks a first capture of `robotctl monitor --json` (contract, frame rate, clock, unknown firmware fields, missing optional blocks, temperature and voltage ranges) and says READY or NOT READY; `edge/robot/duckomo-edge.service` runs the edge publisher on the robot with a persistent spool; `docs/ROBOT_DAY_ONE.md` is the step by step plan
 - `edge_publisher.py --event-time robot` (or `EDGE_EVENT_TIME=robot`): for replays and backfills pushed faster than real time, `captured_at` follows the robot clock from a wall clock anchor, so Gold windows and walk sessions stay correct. Wall clock stays the default for the live robot
