@@ -91,12 +91,17 @@ WAKE_PHRASES = {
     "duck comer",
     "doug",
     "hey doug",
+    "bacamo",
+    "hey back",
     "hey duck",
     "hi duck",
     "duck",
 }
 # Sound alike: a "d" sound, a k or g sound, then "mo" (Dacomo, Duck como, Ducomo).
-WAKE_SOUND = re.compile(r"^d\w{0,3}[kcg]\w{0,2}m[oe]\w{0,2}$")
+WAKE_SOUND = re.compile(r"^[db]\w{0,3}[kcg]\w{0,2}m[oe]\w{0,2}$")
+NOT_WAKE = {"become", "became", "becomes"}
+# Said during a follow up window, these end the conversation instead of getting an answer.
+DISMISS = {"not now", "stop", "never mind", "nevermind", "thanks", "thank you", "bye", "goodbye", "that's all"}
 FILLERS = {"hey", "hi", "hello", "okay", "ok", "oh", "so"}
 
 
@@ -111,6 +116,8 @@ def split_wake(text):
     """Return the question after the wake word, "" for the wake word alone, or None without it."""
     tokens = [t for t in text.split() if re.sub(r"[^a-z']", "", t.lower())]
     words = [re.sub(r"[^a-z']", "", t.lower()) for t in tokens]
+    if " ".join(words[:2]) in WAKE_PHRASES:  # phrases that start with a filler, like "hey back"
+        return " ".join(tokens[2:]).strip(" ,.!?")
     i = 0
     while i < len(words) and words[i] in FILLERS:
         i += 1
@@ -122,7 +129,8 @@ def split_wake(text):
             continue  # "Duckomo hi": the first word alone is the wake word
         head = " ".join(words[i : i + n])
         joined = head.replace(" ", "")
-        if head in WAKE_PHRASES or WAKE_SOUND.match(joined) or SequenceMatcher(None, joined, "duckomo").ratio() >= bar:
+        sounds_like = WAKE_SOUND.match(joined) and words[i] not in NOT_WAKE
+        if head in WAKE_PHRASES or sounds_like or SequenceMatcher(None, joined, "duckomo").ratio() >= bar:
             return " ".join(tokens[i + n :]).strip(" ,.!?")
     if i < len(words) and SequenceMatcher(None, words[i], "duckomo").ratio() >= 0.5:
         log("almost woke:", words[i])  # add common misses to WAKE_PHRASES
@@ -398,6 +406,10 @@ def main():
             # Anything said within FOLLOW_UP_SECONDS after his last answer is a follow up, no wake word needed.
             spoke_at = time.time() - t_stt - len(pcm) / (RATE * 2)
             if question is None and spoke_at - answered_at < follow_up:
+                if re.sub(r"[^a-z' ]", "", heard.lower()).strip() in DISMISS:
+                    log("heard:", heard, "| conversation ended")
+                    answered_at = 0.0
+                    continue
                 question = heard
             log("heard:", heard, "| wake" if question is not None else "")
             if question is None:
