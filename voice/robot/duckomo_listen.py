@@ -15,6 +15,8 @@ environment (systemd EnvironmentFile=/opt/duckomo/voice/.env):
   NEURAL_FX            SoX effect on the neural voice (default "pitch 450", a cartoon duck)
   VOICE_ENGINE         neural (default) or espeak
   FOLLOW_UP_SECONDS    how long after an answer a question needs no wake word (default 20)
+  WEB_SEARCH           1 (default) lets the brain search the web for current answers; 0 turns it off
+  DUCK_CITY, DUCK_REGION, DUCK_COUNTRY, DUCK_TIMEZONE   his home, for local answers (optional)
   VOICE_SPEED, VOICE_PITCH, VOICE_EFFECT   espeak fallback voice
 """
 
@@ -73,6 +75,9 @@ PERSONA = "\n".join(
         'reaction such as "Well,", "Oh wow!", "Ooh,", "Uh,", "You know," or "Quack!", and never more than one. '
         'A quick "hmm" already plays before you answer, so do not start with "hmm". Use "..." for a short '
         'thinking pause. Never write "haha"; say "Oh, that is funny!" instead.',
+        "- You can search the web for current things like weather, news, sports, times and facts you are not "
+        'sure about. Then say what you found in your own words, like "I looked it up!", never read links aloud, '
+        "and keep it short.",
         "- You cannot read your live sensors yet. If asked for live numbers, say you cannot check them "
         "yet and offer the last known facts.",
         "- If asked to walk or move, say movement by voice is coming soon.",
@@ -285,14 +290,71 @@ def transcribe(pcm):
     return phrases[0].get("text", "") if phrases else ""
 
 
+WEB = {"on": os.getenv("WEB_SEARCH", "1") == "1"}
+
+
+def where_and_when():
+    """Today's date and time, and his home city when DUCK_CITY is set, so "today" and "near me" make sense."""
+    now = time.strftime("%A %d %B %Y, %H:%M UTC", time.gmtime())
+    city = ", ".join(x for x in (os.getenv("DUCK_CITY"), os.getenv("DUCK_REGION")) if x)
+    here = f" You live in {city}." if city else ""
+    return f"Right now it is {now}; convert to {os.getenv('DUCK_TIMEZONE', 'America/Chicago')} time.{here}"
+
+
+def clean_for_speech(text):
+    """Drop citation links and URLs that web answers carry, since they are spoken aloud."""
+    text = re.sub(r"\(?\[([^\]]+)\]\(https?://[^)]*\)\)?", "", text)
+    text = re.sub(r"\(?https?://\S+\)?", "", text)
+    text = re.sub(r"\s+([.,!?])", r"\1", text)
+    return re.sub(r"\s{2,}", " ", text).strip()
+
+
 def think(history):
+    """Ask his brain. With WEB_SEARCH on, it may search the web (Azure OpenAI web_search tool) first."""
     endpoint = os.environ["AZURE_OPENAI_ENDPOINT"].rstrip("/")
+    model = os.getenv("AZURE_OPENAI_DEPLOYMENT", "duckomo-brain")
+    headers = {"api-key": os.environ["AZURE_OPENAI_API_KEY"], "Content-Type": "application/json"}
+    instructions = PERSONA + "\n" + where_and_when()
+    if WEB["on"]:
+        tool = {"type": "web_search"}
+        if os.getenv("DUCK_CITY"):
+            tool["user_location"] = {
+                "type": "approximate",
+                "city": os.getenv("DUCK_CITY"),
+                "region": os.getenv("DUCK_REGION", ""),
+                "country": os.getenv("DUCK_COUNTRY", "US"),
+                "timezone": os.getenv("DUCK_TIMEZONE", "America/Chicago"),
+            }
+        body = {
+            "model": model,
+            "instructions": instructions,
+            "input": history[-8:],
+            "tools": [tool],
+            "max_output_tokens": 300,
+        }
+        try:
+            result = http_json(endpoint + "/openai/v1/responses", headers, json.dumps(body).encode("utf-8"))
+            searches = sum(1 for item in result.get("output", []) if item.get("type") == "web_search_call")
+            text = " ".join(
+                part.get("text", "")
+                for item in result.get("output", [])
+                if item.get("type") == "message"
+                for part in item.get("content", [])
+                if part.get("type") == "output_text"
+            )
+            if searches:
+                log(f"web search: {searches}")
+            if text.strip():
+                return clean_for_speech(text)
+        except urllib.error.HTTPError as e:
+            detail = e.read()[:300].decode("utf-8", "replace")
+            log("web search unavailable, answering without it:", e.code, detail)
+            WEB["on"] = False  # do not retry on every question; a restart tries again
     body = {
-        "model": os.getenv("AZURE_OPENAI_DEPLOYMENT", "duckomo-brain"),
-        "messages": [{"role": "system", "content": PERSONA}] + history[-8:],
+        "model": model,
+        "messages": [{"role": "system", "content": instructions}] + history[-8:],
         "max_completion_tokens": 120,
     }
-    headers = {"api-key": os.environ["AZURE_OPENAI_API_KEY"], "Content-Type": "application/json"}
     result = http_json(endpoint + "/openai/v1/chat/completions", headers, json.dumps(body).encode("utf-8"))
     return result["choices"][0]["message"]["content"].strip()
 
