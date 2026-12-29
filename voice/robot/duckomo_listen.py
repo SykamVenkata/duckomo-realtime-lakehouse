@@ -102,7 +102,7 @@ WAKE_SOUND = re.compile(r"^[db]\w{0,3}[kcg]\w{0,2}m[oe]\w{0,2}$")
 NOT_WAKE = {"become", "became", "becomes"}
 # Said during a follow up window, these end the conversation instead of getting an answer.
 DISMISS = {"not now", "stop", "never mind", "nevermind", "thanks", "thank you", "bye", "goodbye", "that's all"}
-FILLERS = {"hey", "hi", "hello", "okay", "ok", "oh", "so"}
+FILLERS = {"hey", "hi", "hello", "okay", "ok", "oh", "so", "good", "morning", "wake", "up"}
 
 
 def log(*parts):
@@ -116,6 +116,11 @@ def split_wake(text):
     """Return the question after the wake word, "" for the wake word alone, or None without it."""
     tokens = [t for t in text.split() if re.sub(r"[^a-z']", "", t.lower())]
     words = [re.sub(r"[^a-z']", "", t.lower()) for t in tokens]
+    # "Quack quack" wakes him on its own, and can come before his name ("Quack quack, Duckomo!").
+    if words[:2] == ["quack", "quack"]:
+        rest = " ".join(tokens[2:]).strip(" ,.!?")
+        after_name = split_wake(rest) if rest else None
+        return after_name if after_name is not None else rest
     if " ".join(words[:2]) in WAKE_PHRASES:  # phrases that start with a filler, like "hey back"
         return " ".join(tokens[2:]).strip(" ,.!?")
     i = 0
