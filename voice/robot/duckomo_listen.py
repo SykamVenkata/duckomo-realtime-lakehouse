@@ -15,6 +15,7 @@ environment (systemd EnvironmentFile=/opt/duckomo/voice/.env):
   NEURAL_FX            SoX effect on the neural voice (default "pitch 450", a cartoon duck)
   SPEECH_LOCALES       languages he listens for (default en-US,te-IN; several turn on language identification)
   TTS_VOICE_TE         Telugu neural voice (default te-IN-MohanNeural), used when an answer is in Telugu
+  BEAK, BEAK_MAX, BEAK_DELAY   beak moves while he talks (1, opens up to 0.7, starts 0.35 s in)
   VOICE_ENGINE         neural (default) or espeak
   FOLLOW_UP_SECONDS    how long after an answer a question needs no wake word (default 20)
   WEB_SEARCH           1 (default) lets the brain search the web for current answers; 0 turns it off
@@ -30,6 +31,7 @@ import os
 import queue
 import random
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -641,17 +643,72 @@ def espeak_to(text, tmp, out):
         os.replace(raw, duck)
 
 
+BEAK = {"on": os.getenv("BEAK", "1") == "1"}
+
+
+def beak_shape(path):
+    """How wide his beak opens every 40 ms of a WAV: louder syllables open it wider, pauses close it."""
+    with wave.open(path, "rb") as w:
+        if w.getsampwidth() != 2:
+            return []
+        rate, channels = w.getframerate(), w.getnchannels()
+        samples = array.array("h", w.readframes(w.getnframes()))
+    step = max(1, int(rate * 0.04)) * channels
+    levels = []
+    for i in range(0, len(samples), step):
+        chunk = samples[i : i + step]
+        levels.append(math.sqrt(sum(x * x for x in chunk) / len(chunk)) if chunk else 0.0)
+    peak = max(levels) if levels else 0.0
+    widest = float(os.getenv("BEAK_MAX", "0.7"))
+    return [0.0 if not peak or v / peak < 0.12 else widest * (v / peak) ** 0.6 for v in levels]
+
+
+def move_beak(path, done):
+    """Open and close his beak in time with the sound, through robotd's robot.mouth intent.
+
+    robotd only moves the beak while he is standing; in REST it quietly ignores this.
+    """
+    try:
+        shape = beak_shape(path)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.connect("/run/robotd.sock")
+
+            def mouth(open_):
+                message = {"jsonrpc": "2.0", "method": "robot.mouth", "params": {"open": round(open_, 3)}}
+                sock.sendall((json.dumps(message) + "\n").encode())
+
+            time.sleep(float(os.getenv("BEAK_DELAY", "0.35")))  # the player takes a moment to start
+            start = time.time()
+            for i, open_ in enumerate(shape):
+                if done.is_set():
+                    break
+                mouth(open_)
+                time.sleep(max(0.0, start + (i + 1) * 0.04 - time.time()))
+            for _ in range(5):  # always end with his beak closed
+                mouth(0.0)
+                time.sleep(0.04)
+    except (OSError, ValueError, wave.Error) as e:
+        log("beak off:", e)
+        BEAK["on"] = False  # no robotd socket or no permission: stop trying until restart
+
+
 def play(out):
     subprocess.run(["amixer", "-q", "-c", "1", "cset", "name=Line Playback Switch", "on,on"], check=False)
     for control in ("PCM", "Line DAC"):  # codec output volume to the top, every time
         subprocess.run(["amixer", "-q", "-c", "1", "sset", control, "100%"], stderr=subprocess.DEVNULL, check=False)
-    for _ in range(3):
-        if subprocess.run(["pasuspender", "--"] + PLAYER + [out], stderr=subprocess.DEVNULL).returncode == 0:
-            return
-        if subprocess.run(PLAYER + [out], stderr=subprocess.DEVNULL).returncode == 0:
-            return
-        time.sleep(0.7)
-    log("could not play on the speaker")
+    done = threading.Event()
+    if BEAK["on"]:
+        threading.Thread(target=move_beak, args=(out, done), daemon=True).start()
+    try:
+        for _ in range(3):
+            if subprocess.run(["pasuspender", "--"] + PLAYER + [out], stderr=subprocess.DEVNULL).returncode == 0:
+                return
+            if subprocess.run(PLAYER + [out], stderr=subprocess.DEVNULL).returncode == 0:
+                return
+            time.sleep(0.7)
+        log("could not play on the speaker")
+    finally:
+        done.set()
 
 
 # ---------------------------------------------------------------- main loop

@@ -85,6 +85,9 @@ his onboard mic -> voice detector -> Azure AI Speech (speech to text) -> wake wo
   confident result wins (Telugu only when it comes out in Telugu script). He wakes on "Duckomo" in either, answers in the
   language of the question, and speaks Telugu with a Telugu neural voice (`TTS_VOICE_TE`) with his duck pitch.
   The Telugu voice has no emotion styles. `SPEECH_LOCALES=en-US` goes back to English only.
+* **Beak:** while he speaks, his beak opens and closes with the loudness of his voice through robotd's
+  `robot.mouth` intent on `/run/robotd.sock` (`BEAK`, `BEAK_MAX`, `BEAK_DELAY`). robotd only moves it while he is
+  standing; in REST it is ignored.
 * **Fallback:** if the neural voice is unreachable he answers with the espeak-ng voice instead.
 
 Install (laptop PowerShell, from the repo root):
