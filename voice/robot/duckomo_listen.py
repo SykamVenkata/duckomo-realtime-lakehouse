@@ -116,8 +116,8 @@ WAKE_PHRASES = {
     "duck",
 }
 # Sound alike: a "d" sound, a k or g sound, then "mo" (Dacomo, Duck como, Ducomo).
-WAKE_SOUND = re.compile(r"^[db]\w{0,3}[kcg]\w{0,2}m[oe]\w{0,2}$")
-NOT_WAKE = {"become", "became", "becomes"}
+WAKE_SOUND = re.compile(r"^[db]\w{0,3}[kcgt]\w{0,2}[mn][aeiou]\w{0,2}$")  # Bakamau, Bacono, Botanov too
+NOT_WAKE = {"become", "became", "becomes", "batman", "decimal", "document", "dogma", "botany"}
 # Said during a follow up window, these end the conversation instead of getting an answer.
 DISMISS = {"not now", "stop", "never mind", "nevermind", "thanks", "thank you", "bye", "goodbye", "that's all"}
 FILLERS = {"hey", "hi", "hello", "okay", "ok", "oh", "so", "good", "morning", "wake", "up"}
@@ -152,7 +152,9 @@ def split_wake(text):
             continue  # "Duckomo hi": the first word alone is the wake word
         head = " ".join(words[i : i + n])
         joined = head.replace(" ", "")
-        sounds_like = WAKE_SOUND.match(joined) and words[i] not in NOT_WAKE
+        # Two words only sound alike when the first is short, like "duck como"; "bacon and" is not him.
+        short_start = n == 1 or len(words[i]) <= 4
+        sounds_like = short_start and WAKE_SOUND.match(joined) and words[i] not in NOT_WAKE
         if head in WAKE_PHRASES or sounds_like or SequenceMatcher(None, joined, "duckomo").ratio() >= bar:
             return " ".join(tokens[i + n :]).strip(" ,.!?")
     if i < len(words) and SequenceMatcher(None, words[i], "duckomo").ratio() >= 0.5:
@@ -304,11 +306,14 @@ WEB = {"on": os.getenv("WEB_SEARCH", "1") == "1"}
 
 
 def where_and_when():
-    """Today's date and time, and his home city when DUCK_CITY is set, so "today" and "near me" make sense."""
-    now = time.strftime("%A %d %B %Y, %H:%M UTC", time.gmtime())
+    """The exact local date and time, and his home city when DUCK_CITY is set, so "today" and "near me" work."""
+    now = time.strftime("%A, %B %d, %Y, %I:%M %p %Z").replace(" 0", " ")
     city = ", ".join(x for x in (os.getenv("DUCK_CITY"), os.getenv("DUCK_REGION")) if x)
     here = f" You live in {city}." if city else ""
-    return f"Right now it is {now}; convert to {os.getenv('DUCK_TIMEZONE', 'America/Chicago')} time.{here}"
+    return (
+        f"The exact local date and time right now is {now}.{here} Use this for any question about the time, "
+        "date or day; never search the web for them."
+    )
 
 
 def clean_for_speech(text):
@@ -331,10 +336,13 @@ CURRENT = re.compile(
 )
 
 
+CLOCK = re.compile(r"\b(what time|the time|what day|which day|the date|today's date|what date)\b", re.IGNORECASE)
+
+
 def needs_search(history):
-    """True when the latest question is about something that changes over time."""
+    """True when the latest question is about something that changes over time (but not the clock: he knows it)."""
     last = next((m["content"] for m in reversed(history) if m.get("role") == "user"), "")
-    return bool(CURRENT.search(last))
+    return bool(CURRENT.search(last)) and not CLOCK.search(last)
 
 
 def think(history):
@@ -556,6 +564,9 @@ def play(out):
 
 
 def main():
+    # His system clock zone is locked to another country, so use his home zone for logs and "what time is it".
+    os.environ["TZ"] = os.getenv("DUCK_TIMEZONE", "America/Chicago")
+    time.tzset()
     for name in ("AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_API_KEY"):
         if not os.getenv(name):
             sys.exit(f"missing {name} in the environment")
