@@ -212,6 +212,7 @@ class Ears:
         self.proc = None
         self.rec = None
         self.levels = []
+        self.empty = 0  # clips in a row that held no words (a fan or a charger, not a person)
 
     def start(self):
         if self.proc is None:
@@ -261,7 +262,9 @@ class Ears:
             floor = self.floor()
             if not voiced:
                 pre = (pre + [frame])[-35:]  # keep about 1 s before speech starts, so "Duckomo" is not clipped
-                streak = streak + 1 if level > max(180.0, floor * 2.2) else 0
+                # After empty clips in a row, a voice must be louder to count, so steady noise stops costing calls.
+                start = max(180.0, floor * 2.2) * (1 + 0.5 * min(self.empty, 4))
+                streak = streak + 1 if level > start else 0
                 if streak >= 3:
                     voiced, silent = pre[:], 0
                 elif timeout and time.time() - started > timeout:
@@ -414,6 +417,9 @@ def think(history):
     model = os.getenv("AZURE_OPENAI_DEPLOYMENT", "duckomo-brain")
     headers = {"api-key": os.environ["AZURE_OPENAI_API_KEY"], "Content-Type": "application/json"}
     instructions = PERSONA + "\n" + where_and_when()
+    last = next((m["content"] for m in reversed(history) if m.get("role") == "user"), "")
+    if re.search("[\u0c00-\u0c7f]", last):
+        instructions += "\nThe question is in Telugu: answer only in Telugu, written in Telugu script."
     if WEB["on"]:
         tool = {"type": "web_search"}
         if os.getenv("DUCK_CITY"):
@@ -675,7 +681,9 @@ def main():
                     f.write(to_wav(pcm))
                 log(f"clip {len(pcm) / (RATE * 2):.1f}s:", repr(heard))
             if not heard:
+                ears.empty += 1
                 continue
+            ears.empty = 0
             question = split_wake(heard)
             # Anything said within FOLLOW_UP_SECONDS after his last answer is a follow up, no wake word needed.
             spoke_at = time.time() - t_stt - len(pcm) / (RATE * 2)
