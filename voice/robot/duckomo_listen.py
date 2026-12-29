@@ -275,7 +275,10 @@ def transcribe(pcm):
     region = os.getenv("SPEECH_REGION", "eastus2")
     url = f"https://{region}.api.cognitive.microsoft.com/speechtotext/transcriptions:transcribe"
     url += "?api-version=2025-10-15"
-    definition = {"locales": ["en-US"], "phraseList": {"phrases": ["Duckomo", "Hey Duckomo"]}}
+    definition = {
+        "locales": ["en-US"],
+        "phraseList": {"phrases": ["Duckomo", "Hey Duckomo", "Quack quack", "dollar", "dollars", "cents"]},
+    }
     boundary = f"duckomo{int(time.time() * 1000)}"
     body = b"".join(
         [
