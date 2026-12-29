@@ -13,6 +13,8 @@ environment (systemd EnvironmentFile=/opt/duckomo/voice/.env):
   ROBOT_AUDIO          ALSA device (default plughw:aic3104)
   TTS_VOICE, TTS_PITCH, TTS_RATE   neural voice (default en-US-GuyNeural, +20%, -12%)
   NEURAL_FX            SoX effect on the neural voice (default "pitch 450", a cartoon duck)
+  SPEECH_LOCALES       languages he listens for (default en-US,te-IN; several turn on language identification)
+  TTS_VOICE_TE         Telugu neural voice (default te-IN-MohanNeural), used when an answer is in Telugu
   VOICE_ENGINE         neural (default) or espeak
   FOLLOW_UP_SECONDS    how long after an answer a question needs no wake word (default 20)
   WEB_SEARCH           1 (default) lets the brain search the web for current answers; 0 turns it off
@@ -65,6 +67,8 @@ PERSONA = "\n".join(
         "- You hear people through your own onboard microphone and answer through your own speaker, "
         "with no laptop. If someone asks whether you can hear them, say yes.",
         "How to answer:",
+        "- Always answer in the language of the question. If it is Telugu, answer in natural, simple spoken "
+        "Telugu written in Telugu script (keep names like Duckomo and Microsoft Fabric in English).",
         "- You are a he. Speak in first person as Duckomo: warm, curious, a little funny, proud of your data.",
         "- Keep every answer to one or two short sentences, under 30 words, because it is spoken aloud.",
         "- Start every answer with one feeling tag in square brackets that fits what you say: [cheerful], "
@@ -133,8 +137,15 @@ def log(*parts):
 # ---------------------------------------------------------------- wake word
 
 
+# "Duckomo" written in Telugu script by the te-IN recogniser (డకోమో, డక్కోమో, డుకోమో, హే డకోమో).
+TELUGU_WAKE = re.compile(r"^\s*(?:హే|హాయ్|హలో)?[\s,]*(డ\S{0,5}మో|డక్)[\s,.!?]*")
+
+
 def split_wake(text):
     """Return the question after the wake word, "" for the wake word alone, or None without it."""
+    telugu = TELUGU_WAKE.match(text)
+    if telugu:
+        return text[telugu.end() :].strip(" ,.!?")
     tokens = [t for t in text.split() if re.sub(r"[^a-z']", "", t.lower())]
     words = [re.sub(r"[^a-z']", "", t.lower()) for t in tokens]
     # "Quack quack" wakes him on its own, and can come before his name ("Quack quack, Duckomo!").
@@ -201,6 +212,7 @@ class Ears:
         self.proc = None
         self.rec = None
         self.levels = []
+        self.empty = 0  # clips in a row that held no words (a fan or a charger, not a person)
 
     def start(self):
         if self.proc is None:
@@ -250,7 +262,9 @@ class Ears:
             floor = self.floor()
             if not voiced:
                 pre = (pre + [frame])[-35:]  # keep about 1 s before speech starts, so "Duckomo" is not clipped
-                streak = streak + 1 if level > max(180.0, floor * 2.2) else 0
+                # After empty clips in a row, a voice must be louder to count, so steady noise stops costing calls.
+                start = max(180.0, floor * 2.2) * (1 + 0.5 * min(self.empty, 4))
+                streak = streak + 1 if level > start else 0
                 if streak >= 3:
                     voiced, silent = pre[:], 0
                 elif timeout and time.time() - started > timeout:
@@ -275,16 +289,18 @@ def http_json(url, headers, body, timeout=30):
         return json.loads(r.read().decode("utf-8"))
 
 
-def transcribe(pcm):
-    """Fast transcription with a phrase list, so Azure expects the made up name "Duckomo"."""
+def transcribe_one(pcm, locale):
+    """Fast transcription in one language, with a phrase list so Azure expects the made up name "Duckomo".
+
+    Returns (text, confidence).
+    """
     region = os.getenv("SPEECH_REGION", "eastus2")
     url = f"https://{region}.api.cognitive.microsoft.com/speechtotext/transcriptions:transcribe"
     url += "?api-version=2025-10-15"
-    definition = {
-        "locales": ["en-US"],
-        "phraseList": {"phrases": ["Duckomo", "Hey Duckomo", "Quack quack", "dollar", "dollars", "cents"]},
-    }
-    boundary = f"duckomo{int(time.time() * 1000)}"
+    definition = {"locales": [locale]}
+    if locale.startswith("en"):
+        definition["phraseList"] = {"phrases": ["Duckomo", "Hey Duckomo", "Quack quack", "dollar", "dollars", "cents"]}
+    boundary = f"duckomo{int(time.time() * 1000)}{locale}"
     body = b"".join(
         [
             f'--{boundary}\r\nContent-Disposition: form-data; name="definition"\r\n\r\n'.encode(),
@@ -301,8 +317,45 @@ def transcribe(pcm):
         "Accept": "application/json",
     }
     result = http_json(url, headers, body)
-    phrases = result.get("combinedPhrases") or []
-    return phrases[0].get("text", "") if phrases else ""
+    combined = result.get("combinedPhrases") or []
+    text = combined[0].get("text", "") if combined else ""
+    scores = [p.get("confidence", 0.0) for p in result.get("phrases", []) if "confidence" in p]
+    return text, (sum(scores) / len(scores) if scores else 0.0)
+
+
+def transcribe(pcm):
+    """Hear the clip in each language of SPEECH_LOCALES at the same time and keep the most confident one.
+
+    Telugu wins only when it really came out in Telugu script, so English stays the default.
+    """
+    locales = [x.strip() for x in os.getenv("SPEECH_LOCALES", "en-US,te-IN").split(",") if x.strip()]
+    if len(locales) == 1:
+        return transcribe_one(pcm, locales[0])[0]
+    heard = {}
+
+    def listen(locale):
+        try:
+            heard[locale] = transcribe_one(pcm, locale)
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            log(f"speech to text {locale} failed:", e)
+
+    workers = [threading.Thread(target=listen, args=(x,), daemon=True) for x in locales]
+    for w in workers:
+        w.start()
+    for w in workers:
+        w.join()
+    best, best_score = "", -1.0
+    for locale in locales:  # in order, so ties go to the first (English)
+        text, score = heard.get(locale, ("", 0.0))
+        if not text:
+            continue
+        if locale.startswith("te") and not re.search("[\u0c00-\u0c7f]", text):
+            continue
+        if score > best_score:
+            best, best_score = text, score
+    if len(heard) > 1:
+        log("languages:", ", ".join(f"{k} {v[1]:.2f} {v[0]!r}" for k, v in heard.items()))
+    return best
 
 
 WEB = {"on": os.getenv("WEB_SEARCH", "1") == "1"}
@@ -364,6 +417,9 @@ def think(history):
     model = os.getenv("AZURE_OPENAI_DEPLOYMENT", "duckomo-brain")
     headers = {"api-key": os.environ["AZURE_OPENAI_API_KEY"], "Content-Type": "application/json"}
     instructions = PERSONA + "\n" + where_and_when()
+    last = next((m["content"] for m in reversed(history) if m.get("role") == "user"), "")
+    if re.search("[\u0c00-\u0c7f]", last):
+        instructions += "\nThe question is in Telugu: answer only in Telugu, written in Telugu script."
     if WEB["on"]:
         tool = {"type": "web_search"}
         if os.getenv("DUCK_CITY"):
@@ -473,15 +529,24 @@ def make_thinking_sounds():
 def neural_voice(text, style, path):
     """Azure AI Speech neural voice with an emotion style; same key and region as speech to text."""
     region = os.getenv("SPEECH_REGION", "eastus2")
-    voice = os.getenv("TTS_VOICE", "en-US-GuyNeural")
     pitch = os.getenv("TTS_PITCH", "+20%")
     rate = os.getenv("TTS_RATE", "-12%")
+    if re.search("[\u0c00-\u0c7f]", text):
+        # Telugu: a Telugu neural voice with the same duck pitch. It has no emotion styles.
+        voice = os.getenv("TTS_VOICE_TE", "te-IN-MohanNeural")
+        inner = f'<prosody pitch="{pitch}" rate="{rate}">{spoken(text)}</prosody>'
+        lang = "te-IN"
+    else:
+        voice = os.getenv("TTS_VOICE", "en-US-GuyNeural")
+        inner = (
+            f'<mstts:express-as style="{style}"><prosody pitch="{pitch}" rate="{rate}">{spoken(text)}</prosody>'
+            "</mstts:express-as>"
+        )
+        lang = "en-US"
     ssml = (
         '<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" '
-        'xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="en-US">'
-        f'<voice name="{voice}"><mstts:express-as style="{style}">'
-        f'<prosody pitch="{pitch}" rate="{rate}">{spoken(text)}</prosody>'
-        "</mstts:express-as></voice></speak>"
+        f'xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="{lang}">'
+        f'<voice name="{voice}">{inner}</voice></speak>'
     )
     req = urllib.request.Request(
         f"https://{region}.tts.speech.microsoft.com/cognitiveservices/v1",
@@ -616,7 +681,9 @@ def main():
                     f.write(to_wav(pcm))
                 log(f"clip {len(pcm) / (RATE * 2):.1f}s:", repr(heard))
             if not heard:
+                ears.empty += 1
                 continue
+            ears.empty = 0
             question = split_wake(heard)
             # Anything said within FOLLOW_UP_SECONDS after his last answer is a follow up, no wake word needed.
             spoke_at = time.time() - t_stt - len(pcm) / (RATE * 2)

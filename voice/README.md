@@ -81,6 +81,10 @@ his onboard mic -> voice detector -> Azure AI Speech (speech to text) -> wake wo
   Searches are billed per Bing request (Grounding with Bing pricing), and search queries can leave the Azure
   compliance boundary, so don't ask him to look up anything private. `WEB_SEARCH=0` turns it off; if the tool
   is blocked on the subscription he answers without it and logs why.
+* **Telugu:** every clip is transcribed in English and Telugu at the same time (`SPEECH_LOCALES`) and the more
+  confident result wins (Telugu only when it comes out in Telugu script). He wakes on "Duckomo" in either, answers in the
+  language of the question, and speaks Telugu with a Telugu neural voice (`TTS_VOICE_TE`) with his duck pitch.
+  The Telugu voice has no emotion styles. `SPEECH_LOCALES=en-US` goes back to English only.
 * **Fallback:** if the neural voice is unreachable he answers with the espeak-ng voice instead.
 
 Install (laptop PowerShell, from the repo root):
