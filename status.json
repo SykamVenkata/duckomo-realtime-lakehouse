@@ -1,15 +1,15 @@
 {
- "updated": "2026-12-29T02:22:45Z",
+ "updated": "2026-12-29T10:52:04Z",
  "source": "simulated",
  "note": "Hourly seeded simulator run through the Bronze, Silver and Gold code. Telemetry is simulated until the real robot streams.",
  "run": {
   "ok": true,
-  "url": "https://github.com/SykamVenkata/duckomo-realtime-lakehouse/actions/runs/52432454020",
-  "seed": 50,
+  "url": "https://github.com/SykamVenkata/duckomo-realtime-lakehouse/actions/runs/52504752007",
+  "seed": 51,
   "frames": 36000,
   "sim_minutes": 60.0,
-  "elapsed_s": 22.6,
-  "frames_per_s": 1593,
+  "elapsed_s": 26.7,
+  "frames_per_s": 1348,
   "gates_passed": 8,
   "gates_total": 8,
   "gates": [
@@ -48,47 +48,47 @@
   ]
  },
  "quality": {
-  "bronze_lines": 36349,
-  "clean_frames": 35301,
-  "pass_rate": 97.12,
-  "flagged": 1048,
-  "repeated": 349,
+  "bronze_lines": 36360,
+  "clean_frames": 35288,
+  "pass_rate": 97.05,
+  "flagged": 1072,
+  "repeated": 360,
   "contract_violations": 0,
   "seq_gaps": 0,
   "issues": {
-   "unparseable": 379,
-   "servo_temp_out_of_range": 360,
-   "imu_missing": 309
+   "imu_missing": 370,
+   "servo_temp_out_of_range": 353,
+   "unparseable": 349
   }
  },
  "silver": {
   "rows": 36000,
-  "duplicates_removed": 349,
-  "valid_rows": 35301,
-  "servo_rows": 539190,
-  "walks": 114,
-  "walks_with_falls": 66,
-  "avg_walk_s": 22.9,
-  "longest_walk_s": 121.0,
+  "duplicates_removed": 360,
+  "valid_rows": 35288,
+  "servo_rows": 539812,
+  "walks": 97,
+  "walks_with_falls": 57,
+  "avg_walk_s": 28.1,
+  "longest_walk_s": 169.7,
   "alerts": {
-   "FALL_DETECTED": 571,
-   "SERVO_OVERHEAT": 3327,
-   "LOW_VOLTAGE": 3028
+   "FALL_DETECTED": 492,
+   "SERVO_OVERHEAT": 2776,
+   "LOW_VOLTAGE": 2912
   }
  },
  "telemetry": {
-  "frames": 34952,
-  "min_supply_v": 6.86,
+  "frames": 34928,
+  "min_supply_v": 6.87,
   "max_servo_c": 69,
   "max_tilt_deg": 89.9,
-  "falls": 109,
-  "missed_ticks": 370,
+  "falls": 95,
+  "missed_ticks": 359,
   "avg_loop_hz": 49.7,
-  "distance_m": 218.2
+  "distance_m": 220.3
  },
  "engineering": {
-  "merged_prs_7d": 8,
-  "merged_prs_total": 47,
+  "merged_prs_7d": 16,
+  "merged_prs_total": 55,
   "open_prs": 5,
   "stars": 2,
   "latest_release": {
@@ -97,14 +97,14 @@
    "url": "https://github.com/SykamVenkata/duckomo-realtime-lakehouse/releases/tag/v0.2.0"
   },
   "last_commit": {
-   "sha": "c0cb9b0",
-   "date": "2026-12-29T02:10:48Z",
-   "message": "Voice on the robot: onboard mic, wake word, emotional neural voice (#58)",
-   "url": "https://github.com/SykamVenkata/duckomo-realtime-lakehouse/commit/c0cb9b0b39787afe0271894cb75fd65400adabf7"
+   "sha": "236303a",
+   "date": "2026-12-29T06:22:44Z",
+   "message": "Voice on the robot: Doctor Mom wake, softer noise guard, more sensitive ears (#66)",
+   "url": "https://github.com/SykamVenkata/duckomo-realtime-lakehouse/commit/236303ad4233fd3fc1fb9ae541ccf5e8532c1330"
   },
   "main_checks": {
-   "passed": 3,
-   "total": 3
+   "passed": 4,
+   "total": 4
   },
   "tests": 92
  },
