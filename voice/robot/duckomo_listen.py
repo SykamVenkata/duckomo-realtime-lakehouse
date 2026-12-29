@@ -11,7 +11,8 @@ environment (systemd EnvironmentFile=/opt/duckomo/voice/.env):
   AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_API_KEY, AZURE_OPENAI_DEPLOYMENT  brain and speech key
   SPEECH_REGION        region of the Foundry resource (default eastus2)
   ROBOT_AUDIO          ALSA device (default plughw:aic3104)
-  TTS_VOICE, TTS_PITCH, TTS_RATE   neural voice (default en-US-DavisNeural, +8%, +5%)
+  TTS_VOICE, TTS_PITCH, TTS_RATE   neural voice (default en-US-GuyNeural, +20%, +12%)
+  NEURAL_FX            SoX effect on the neural voice (default "pitch 450", a cartoon duck)
   VOICE_ENGINE         neural (default) or espeak
   FOLLOW_UP_SECONDS    how long after an answer a question needs no wake word (default 20)
   VOICE_SPEED, VOICE_PITCH, VOICE_EFFECT   espeak fallback voice
@@ -83,11 +84,26 @@ WAKE_PHRASES = {
     "duck oh mo",
     "doc omo",
     "duck homo",
+    "dacomo",
+    "dakomo",
+    "ducomo",
+    "dukomo",
+    "duck como",
+    "duck comer",
+    "doug",
+    "hey doug",
+    "bacamo",
+    "hey back",
     "hey duck",
     "hi duck",
     "duck",
 }
-FILLERS = {"hey", "hi", "hello", "okay", "ok", "oh", "so"}
+# Sound alike: a "d" sound, a k or g sound, then "mo" (Dacomo, Duck como, Ducomo).
+WAKE_SOUND = re.compile(r"^[db]\w{0,3}[kcg]\w{0,2}m[oe]\w{0,2}$")
+NOT_WAKE = {"become", "became", "becomes"}
+# Said during a follow up window, these end the conversation instead of getting an answer.
+DISMISS = {"not now", "stop", "never mind", "nevermind", "thanks", "thank you", "bye", "goodbye", "that's all"}
+FILLERS = {"hey", "hi", "hello", "okay", "ok", "oh", "so", "good", "morning", "wake", "up"}
 
 
 def log(*parts):
@@ -101,16 +117,29 @@ def split_wake(text):
     """Return the question after the wake word, "" for the wake word alone, or None without it."""
     tokens = [t for t in text.split() if re.sub(r"[^a-z']", "", t.lower())]
     words = [re.sub(r"[^a-z']", "", t.lower()) for t in tokens]
+    # "Quack quack" wakes him on its own, and can come before his name ("Quack quack, Duckomo!").
+    if words[:2] == ["quack", "quack"]:
+        rest = " ".join(tokens[2:]).strip(" ,.!?")
+        after_name = split_wake(rest) if rest else None
+        return after_name if after_name is not None else rest
+    if " ".join(words[:2]) in WAKE_PHRASES:  # phrases that start with a filler, like "hey back"
+        return " ".join(tokens[2:]).strip(" ,.!?")
     i = 0
     while i < len(words) and words[i] in FILLERS:
         i += 1
-    # One word first ("Duckomo", "Ducomo"), then two ("Duck omo", "Doctor Moore").
-    for n, bar in ((1, 0.75), (2, 0.85)):
+    # Two words first ("Duck omo", "Doctor Moore"), then one ("Duckomo", "Ducomo").
+    for n, bar in ((2, 0.85), (1, 0.75)):
         if len(words) - i < n:
             continue
+        if n == 2 and SequenceMatcher(None, words[i], "duckomo").ratio() >= 0.75:
+            continue  # "Duckomo hi": the first word alone is the wake word
         head = " ".join(words[i : i + n])
-        if head in WAKE_PHRASES or SequenceMatcher(None, head.replace(" ", ""), "duckomo").ratio() >= bar:
+        joined = head.replace(" ", "")
+        sounds_like = WAKE_SOUND.match(joined) and words[i] not in NOT_WAKE
+        if head in WAKE_PHRASES or sounds_like or SequenceMatcher(None, joined, "duckomo").ratio() >= bar:
             return " ".join(tokens[i + n :]).strip(" ,.!?")
+    if i < len(words) and SequenceMatcher(None, words[i], "duckomo").ratio() >= 0.5:
+        log("almost woke:", words[i])  # add common misses to WAKE_PHRASES
     return None
 
 
@@ -148,21 +177,36 @@ class Ears:
 
     def __init__(self):
         self.proc = None
+        self.rec = None
         self.levels = []
 
     def start(self):
         if self.proc is None:
-            self.proc = subprocess.Popen(
+            self.rec = subprocess.Popen(
                 ["arecord", "-q", "-D", DEVICE, "-f", "S16_LE", "-r", str(RATE), "-c", "1", "-t", "raw"],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
             )
+            # Take out the motor hum (steady tones near 500 and 1600 Hz) and low rumble, so a voice
+            # from further away still stands out. HUM_FILTER= (empty) turns it off.
+            hum = os.getenv("HUM_FILTER", "highpass 150 bandreject 510 60h bandreject 1600 120h").split()
+            if hum:
+                raw = ["-t", "raw", "-r", str(RATE), "-e", "signed", "-b", "16", "-c", "1"]
+                self.proc = subprocess.Popen(
+                    ["sox", "-q", "--buffer", "960"] + raw + ["-"] + raw + ["-"] + hum,
+                    stdin=self.rec.stdout,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                )
+                self.rec.stdout.close()
+            else:
+                self.proc = self.rec
 
     def stop(self):
-        if self.proc is not None:
-            self.proc.kill()
-            self.proc.wait()
-            self.proc = None
+        for p in {self.proc, self.rec} - {None}:
+            p.kill()
+            p.wait()
+        self.proc = self.rec = None
 
     def floor(self):
         ordered = sorted(self.levels)
@@ -184,14 +228,14 @@ class Ears:
             floor = self.floor()
             if not voiced:
                 pre = (pre + [frame])[-35:]  # keep about 1 s before speech starts, so "Duckomo" is not clipped
-                streak = streak + 1 if level > max(250.0, floor * 3.0) else 0
+                streak = streak + 1 if level > max(180.0, floor * 2.2) else 0
                 if streak >= 3:
                     voiced, silent = pre[:], 0
                 elif timeout and time.time() - started > timeout:
                     return None
                 continue
             voiced.append(frame)
-            silent = silent + 1 if level < max(200.0, floor * 2.0) else 0
+            silent = silent + 1 if level < max(150.0, floor * 1.6) else 0
             seconds = len(voiced) * FRAME_MS / 1000
             if silent * FRAME_MS >= 600 or seconds >= 10:
                 if seconds < 0.4:  # a lone "Duckomo" is short, so only drop clicks
@@ -257,9 +301,9 @@ STYLES = {"cheerful", "excited", "friendly", "hopeful", "sad", "whispering", "te
 def neural_voice(text, style, path):
     """Azure AI Speech neural voice with an emotion style; same key and region as speech to text."""
     region = os.getenv("SPEECH_REGION", "eastus2")
-    voice = os.getenv("TTS_VOICE", "en-US-DavisNeural")
-    pitch = os.getenv("TTS_PITCH", "+8%")
-    rate = os.getenv("TTS_RATE", "+5%")
+    voice = os.getenv("TTS_VOICE", "en-US-GuyNeural")
+    pitch = os.getenv("TTS_PITCH", "+20%")
+    rate = os.getenv("TTS_RATE", "+12%")
     ssml = (
         '<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" '
         'xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="en-US">'
@@ -280,6 +324,15 @@ def neural_voice(text, style, path):
     )
     with urllib.request.urlopen(req, timeout=20) as r, open(path, "wb") as f:
         f.write(r.read())
+
+
+def cartoon(path, tmp):
+    """SoX effect on the neural voice (NEURAL_FX) that turns it into his cartoon duck voice."""
+    fx = os.getenv("NEURAL_FX", "pitch 450").split()
+    if fx:
+        shifted = os.path.join(tmp, "fx.wav")
+        if subprocess.run(["sox", "-q", path, shifted] + fx, stderr=subprocess.DEVNULL).returncode == 0:
+            os.replace(shifted, path)
 
 
 def speak(text, style="friendly"):
@@ -303,6 +356,7 @@ def speak(text, style="friendly"):
                     if os.getenv("VOICE_ENGINE", "neural") != "neural":
                         raise OSError("neural voice switched off")
                     neural_voice(sentence, style, out)
+                    cartoon(out, tmp)
                 except (urllib.error.URLError, OSError) as e:
                     if i == 0:
                         log("neural voice failed, using espeak:", e)
@@ -368,6 +422,10 @@ def main():
             # Anything said within FOLLOW_UP_SECONDS after his last answer is a follow up, no wake word needed.
             spoke_at = time.time() - t_stt - len(pcm) / (RATE * 2)
             if question is None and spoke_at - answered_at < follow_up:
+                if re.sub(r"[^a-z' ]", "", heard.lower()).strip() in DISMISS:
+                    log("heard:", heard, "| conversation ended")
+                    answered_at = 0.0
+                    continue
                 question = heard
             log("heard:", heard, "| wake" if question is not None else "")
             if question is None:
