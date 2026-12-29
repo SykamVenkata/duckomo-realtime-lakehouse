@@ -217,6 +217,7 @@ class Ears:
         self.rec = None
         self.levels = []
         self.empty = 0  # clips in a row that held no words (a fan or a charger, not a person)
+        self.empty_at = 0.0  # when the last empty clip ended
 
     def start(self):
         if self.proc is None:
@@ -267,7 +268,11 @@ class Ears:
             if not voiced:
                 pre = (pre + [frame])[-35:]  # keep about 1 s before speech starts, so "Duckomo" is not clipped
                 # After empty clips in a row, a voice must be louder to count, so steady noise stops costing calls.
-                start = max(180.0, floor * 2.2) * (1 + 0.5 * min(self.empty, 4))
+                # The extra margin is small (at most 1.5x) and fades after 30 quiet seconds, so a voice from
+                # across the room is never locked out for long.
+                if self.empty and time.time() - self.empty_at > 30:
+                    self.empty = 0
+                start = max(180.0, floor * 2.2) * (1 + 0.25 * min(self.empty, 2))
                 streak = streak + 1 if level > start else 0
                 if streak >= 3:
                     voiced, silent = pre[:], 0
@@ -741,6 +746,7 @@ def main():
                 log(f"clip {len(pcm) / (RATE * 2):.1f}s:", repr(heard))
             if not heard:
                 ears.empty += 1
+                ears.empty_at = time.time()
                 continue
             ears.empty = 0
             question = split_wake(heard)
