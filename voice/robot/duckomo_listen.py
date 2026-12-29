@@ -11,7 +11,7 @@ environment (systemd EnvironmentFile=/opt/duckomo/voice/.env):
   AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_API_KEY, AZURE_OPENAI_DEPLOYMENT  brain and speech key
   SPEECH_REGION        region of the Foundry resource (default eastus2)
   ROBOT_AUDIO          ALSA device (default plughw:aic3104)
-  TTS_VOICE, TTS_PITCH, TTS_RATE   neural voice (default en-US-GuyNeural, +20%, -5%)
+  TTS_VOICE, TTS_PITCH, TTS_RATE   neural voice (default en-US-GuyNeural, +20%, -12%)
   NEURAL_FX            SoX effect on the neural voice (default "pitch 450", a cartoon duck)
   VOICE_ENGINE         neural (default) or espeak
   FOLLOW_UP_SECONDS    how long after an answer a question needs no wake word (default 20)
@@ -408,7 +408,7 @@ def neural_voice(text, style, path):
     region = os.getenv("SPEECH_REGION", "eastus2")
     voice = os.getenv("TTS_VOICE", "en-US-GuyNeural")
     pitch = os.getenv("TTS_PITCH", "+20%")
-    rate = os.getenv("TTS_RATE", "-5%")
+    rate = os.getenv("TTS_RATE", "-12%")
     ssml = (
         '<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" '
         'xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="en-US">'
