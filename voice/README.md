@@ -75,7 +75,8 @@ his onboard mic -> voice detector -> Azure AI Speech (speech to text) -> wake wo
   `THINKING_SOUNDS=0` turns it off). About half his answers use one natural filler such as "Well," or "Oh wow!",
   and "..." becomes a short spoken pause.
 * **Web answers:** for current things (weather, news, sports, facts he is unsure of) his brain can use the Azure
-  OpenAI `web_search` tool, then answers in his own words without reading links aloud. Set his home with
+  OpenAI `web_search` tool, then answers in his own words without reading links aloud. Questions about anything that changes (who is president,
+  news, scores, prices, "current" or "today") always search first, so he never answers them from old memory. Set his home with
   `DUCK_CITY`, `DUCK_REGION` and `DUCK_TIMEZONE` in `/opt/duckomo/voice/.env` for local answers.
   Searches are billed per Bing request (Grounding with Bing pricing), and search queries can leave the Azure
   compliance boundary, so don't ask him to look up anything private. `WEB_SEARCH=0` turns it off; if the tool

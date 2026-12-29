@@ -75,6 +75,9 @@ PERSONA = "\n".join(
         'reaction such as "Well,", "Oh wow!", "Ooh,", "Uh,", "You know," or "Quack!", and never more than one. '
         'A quick "hmm" already plays before you answer, so do not start with "hmm". Use "..." for a short '
         'thinking pause. Never write "haha"; say "Oh, that is funny!" instead.',
+        "- Your own memory of the world is out of date. Always search the web before answering anything that "
+        "can change: who holds a role now (presidents, prime ministers, CEOs), recent events, prices, scores, "
+        "release dates and anything with current, latest, today or now. Never answer those from memory.",
         "- You can search the web for current things like weather, news, sports, times and facts you are not "
         'sure about. Then say what you found in your own words, like "I looked it up!", never read links aloud. '
         "After a search, give only the single most interesting fact in one or two short sentences, under 30 "
@@ -310,6 +313,20 @@ def clean_for_speech(text):
     return re.sub(r"\s{2,}", " ", text).strip()
 
 
+CURRENT = re.compile(
+    r"\b(current|currently|latest|today|tonight|tomorrow|yesterday|now|this (week|month|year)|recent|news|"
+    r"weather|score|won|winner|price|stock|president|prime minister|ceo|governor|mayor|who is the|who's the|"
+    r"election|released?)\b",
+    re.IGNORECASE,
+)
+
+
+def needs_search(history):
+    """True when the latest question is about something that changes over time."""
+    last = next((m["content"] for m in reversed(history) if m.get("role") == "user"), "")
+    return bool(CURRENT.search(last))
+
+
 def think(history):
     """Ask his brain. With WEB_SEARCH on, it may search the web (Azure OpenAI web_search tool) first."""
     endpoint = os.environ["AZURE_OPENAI_ENDPOINT"].rstrip("/")
@@ -332,6 +349,8 @@ def think(history):
             "input": history[-8:],
             "tools": [tool],
             "max_output_tokens": 300,
+            # Questions about things that change must search, not answer from old memory.
+            "tool_choice": "required" if needs_search(history) else "auto",
         }
         try:
             result = http_json(endpoint + "/openai/v1/responses", headers, json.dumps(body).encode("utf-8"))
@@ -445,6 +464,20 @@ def cartoon(path, tmp):
             os.replace(shifted, path)
 
 
+ABBREVIATION = re.compile(r"(\b[A-Za-z]\.|\b(?:Mr|Mrs|Ms|Dr|St|Jr|Sr|vs|etc|No|Inc|Ltd|Co|Mt|approx)\.)$")
+
+
+def split_sentences(text):
+    """Split at sentence ends, but not after "U.S.", "Dr." or "e.g." so he does not stop mid sentence."""
+    pieces, out = [x for x in re.split(r"(?<=[.!?])\s+", text.strip()) if x], []
+    for piece in pieces:
+        if out and ABBREVIATION.search(out[-1]):
+            out[-1] += " " + piece
+        else:
+            out.append(piece)
+    return out
+
+
 def speak(text, style="friendly"):
     """Say text out loud, sentence by sentence: he starts talking while the next sentence is still being made.
 
@@ -455,7 +488,7 @@ def speak(text, style="friendly"):
         text = text[tag.end() :]
         if tag.group(1).lower() in STYLES:
             style = tag.group(1).lower()
-    sentences = [x for x in re.split(r"(?<=[.!?])\s+", text.strip()) if x] or [text]
+    sentences = split_sentences(text) or [text]
     with tempfile.TemporaryDirectory() as tmp:
         ready = queue.Queue()
 
