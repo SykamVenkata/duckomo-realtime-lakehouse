@@ -13,6 +13,8 @@ environment (systemd EnvironmentFile=/opt/duckomo/voice/.env):
   ROBOT_AUDIO          ALSA device (default plughw:aic3104)
   TTS_VOICE, TTS_PITCH, TTS_RATE   neural voice (default en-US-GuyNeural, +20%, -12%)
   NEURAL_FX            SoX effect on the neural voice (default "pitch 450", a cartoon duck)
+  SPEECH_LOCALES       languages he listens for (default en-US,te-IN; several turn on language identification)
+  TTS_VOICE_TE         Telugu neural voice (default te-IN-MohanNeural), used when an answer is in Telugu
   VOICE_ENGINE         neural (default) or espeak
   FOLLOW_UP_SECONDS    how long after an answer a question needs no wake word (default 20)
   WEB_SEARCH           1 (default) lets the brain search the web for current answers; 0 turns it off
@@ -65,6 +67,8 @@ PERSONA = "\n".join(
         "- You hear people through your own onboard microphone and answer through your own speaker, "
         "with no laptop. If someone asks whether you can hear them, say yes.",
         "How to answer:",
+        "- Always answer in the language of the question. If it is Telugu, answer in natural, simple spoken "
+        "Telugu written in Telugu script (keep names like Duckomo and Microsoft Fabric in English).",
         "- You are a he. Speak in first person as Duckomo: warm, curious, a little funny, proud of your data.",
         "- Keep every answer to one or two short sentences, under 30 words, because it is spoken aloud.",
         "- Start every answer with one feeling tag in square brackets that fits what you say: [cheerful], "
@@ -133,8 +137,15 @@ def log(*parts):
 # ---------------------------------------------------------------- wake word
 
 
+# "Duckomo" written in Telugu script by the te-IN recogniser (డకోమో, డక్కోమో, డుకోమో, హే డకోమో).
+TELUGU_WAKE = re.compile(r"^\s*(?:హే|హాయ్|హలో)?[\s,]*(డ\S{0,5}మో|డక్)[\s,.!?]*")
+
+
 def split_wake(text):
     """Return the question after the wake word, "" for the wake word alone, or None without it."""
+    telugu = TELUGU_WAKE.match(text)
+    if telugu:
+        return text[telugu.end() :].strip(" ,.!?")
     tokens = [t for t in text.split() if re.sub(r"[^a-z']", "", t.lower())]
     words = [re.sub(r"[^a-z']", "", t.lower()) for t in tokens]
     # "Quack quack" wakes him on its own, and can come before his name ("Quack quack, Duckomo!").
@@ -281,7 +292,8 @@ def transcribe(pcm):
     url = f"https://{region}.api.cognitive.microsoft.com/speechtotext/transcriptions:transcribe"
     url += "?api-version=2025-10-15"
     definition = {
-        "locales": ["en-US"],
+        # More than one locale turns on language identification: he hears English and Telugu.
+        "locales": os.getenv("SPEECH_LOCALES", "en-US,te-IN").split(","),
         "phraseList": {"phrases": ["Duckomo", "Hey Duckomo", "Quack quack", "dollar", "dollars", "cents"]},
     }
     boundary = f"duckomo{int(time.time() * 1000)}"
@@ -473,15 +485,24 @@ def make_thinking_sounds():
 def neural_voice(text, style, path):
     """Azure AI Speech neural voice with an emotion style; same key and region as speech to text."""
     region = os.getenv("SPEECH_REGION", "eastus2")
-    voice = os.getenv("TTS_VOICE", "en-US-GuyNeural")
     pitch = os.getenv("TTS_PITCH", "+20%")
     rate = os.getenv("TTS_RATE", "-12%")
+    if re.search("[\u0c00-\u0c7f]", text):
+        # Telugu: a Telugu neural voice with the same duck pitch. It has no emotion styles.
+        voice = os.getenv("TTS_VOICE_TE", "te-IN-MohanNeural")
+        inner = f'<prosody pitch="{pitch}" rate="{rate}">{spoken(text)}</prosody>'
+        lang = "te-IN"
+    else:
+        voice = os.getenv("TTS_VOICE", "en-US-GuyNeural")
+        inner = (
+            f'<mstts:express-as style="{style}"><prosody pitch="{pitch}" rate="{rate}">{spoken(text)}</prosody>'
+            "</mstts:express-as>"
+        )
+        lang = "en-US"
     ssml = (
         '<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" '
-        'xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="en-US">'
-        f'<voice name="{voice}"><mstts:express-as style="{style}">'
-        f'<prosody pitch="{pitch}" rate="{rate}">{spoken(text)}</prosody>'
-        "</mstts:express-as></voice></speak>"
+        f'xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="{lang}">'
+        f'<voice name="{voice}">{inner}</voice></speak>'
     )
     req = urllib.request.Request(
         f"https://{region}.tts.speech.microsoft.com/cognitiveservices/v1",
