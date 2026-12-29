@@ -74,7 +74,10 @@ PERSONA = "\n".join(
         "- Talk like a person reacting in the moment. In about half your answers, use one natural filler or "
         'reaction such as "Well,", "Oh wow!", "Ooh,", "Uh,", "You know," or "Quack!", and never more than one. '
         'A quick "hmm" already plays before you answer, so do not start with "hmm". Use "..." for a short '
-        'thinking pause. Never write "haha"; say "Oh, that is funny!" instead.',
+        'thinking pause. Never write "haha".',
+        "- For maths, logic, riddles or trick questions, first work it out step by step inside <think> and "
+        "</think> (this part is never spoken), check for the trap answer, then give the spoken answer. Say "
+        "numbers and maths in plain words, never equations or symbols like x, = or +.",
         "- Your own memory of the world is out of date. Always search the web before answering anything that "
         "can change: who holds a role now (presidents, prime ministers, CEOs), recent events, prices, scores, "
         "release dates and anything with current, latest, today or now. Never answer those from memory.",
@@ -251,7 +254,7 @@ class Ears:
             voiced.append(frame)
             silent = silent + 1 if level < max(150.0, floor * 1.6) else 0
             seconds = len(voiced) * FRAME_MS / 1000
-            if silent * FRAME_MS >= 600 or seconds >= 10:
+            if silent * FRAME_MS >= 900 or seconds >= 12:
                 if seconds < 0.4:  # a lone "Duckomo" is short, so only drop clicks
                     voiced, silent, pre, streak = [], 0, [], 0
                     continue
@@ -306,7 +309,11 @@ def where_and_when():
 
 
 def clean_for_speech(text):
-    """Drop citation links and URLs that web answers carry, since they are spoken aloud."""
+    """Drop his hidden working, citation links and URLs, since everything left is spoken aloud."""
+    thought = re.search(r"<think>(.*?)</think>", text, re.DOTALL)
+    if thought:
+        log("worked out:", " ".join(thought.group(1).split())[:300])
+    text = re.sub(r"<think>.*?(</think>|$)", "", text, flags=re.DOTALL)
     text = re.sub(r"\(?\[([^\]]+)\]\(https?://[^)]*\)\)?", "", text)
     text = re.sub(r"\(?https?://\S+\)?", "", text)
     text = re.sub(r"\s+([.,!?])", r"\1", text)
@@ -348,7 +355,7 @@ def think(history):
             "instructions": instructions,
             "input": history[-8:],
             "tools": [tool],
-            "max_output_tokens": 300,
+            "max_output_tokens": 800,
             # Questions about things that change must search, not answer from old memory.
             "tool_choice": "required" if needs_search(history) else "auto",
         }
@@ -373,10 +380,10 @@ def think(history):
     body = {
         "model": model,
         "messages": [{"role": "system", "content": instructions}] + history[-8:],
-        "max_completion_tokens": 120,
+        "max_completion_tokens": 600,
     }
     result = http_json(endpoint + "/openai/v1/chat/completions", headers, json.dumps(body).encode("utf-8"))
-    return result["choices"][0]["message"]["content"].strip()
+    return clean_for_speech(result["choices"][0]["message"]["content"])
 
 
 def think_into(history, reply):
@@ -488,6 +495,7 @@ def speak(text, style="friendly"):
         text = text[tag.end() :]
         if tag.group(1).lower() in STYLES:
             style = tag.group(1).lower()
+    text = re.sub(r"\s*\[(\w+)\]\s*", " ", text).strip()  # a mood tag in the middle is never read out
     sentences = split_sentences(text) or [text]
     with tempfile.TemporaryDirectory() as tmp:
         ready = queue.Queue()
@@ -601,7 +609,7 @@ def main():
             brain.join()
             if "error" in reply:
                 raise reply["error"]
-            answer = reply["answer"]
+            answer = reply["answer"] or "[friendly] Hmm, I got a bit tangled up. Can you ask me again?"
             t_brain = time.time() - t1
             history.append({"role": "assistant", "content": answer})
             log("answer:", answer)
