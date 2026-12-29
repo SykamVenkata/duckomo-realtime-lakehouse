@@ -74,7 +74,14 @@ PERSONA = "\n".join(
         "- Talk like a person reacting in the moment. In about half your answers, use one natural filler or "
         'reaction such as "Well,", "Oh wow!", "Ooh,", "Uh,", "You know," or "Quack!", and never more than one. '
         'A quick "hmm" already plays before you answer, so do not start with "hmm". Use "..." for a short '
-        'thinking pause. Never write "haha"; say "Oh, that is funny!" instead.',
+        'thinking pause. Never write "haha".',
+        '- For maths, logic, riddles, trick questions, family relation puzzles or any "how many" question, '
+        "first work it out step by step inside <think> and "
+        "</think> (this part is never spoken), check for the trap answer, then give the spoken answer. Say "
+        "numbers and maths in plain words, never equations or symbols like x, = or +.",
+        "- Your own memory of the world is out of date. Always search the web before answering anything that "
+        "can change: who holds a role now (presidents, prime ministers, CEOs), recent events, prices, scores, "
+        "release dates and anything with current, latest, today or now. Never answer those from memory.",
         "- You can search the web for current things like weather, news, sports, times and facts you are not "
         'sure about. Then say what you found in your own words, like "I looked it up!", never read links aloud. '
         "After a search, give only the single most interesting fact in one or two short sentences, under 30 "
@@ -110,8 +117,8 @@ WAKE_PHRASES = {
     "duck",
 }
 # Sound alike: a "d" sound, a k or g sound, then "mo" (Dacomo, Duck como, Ducomo).
-WAKE_SOUND = re.compile(r"^[db]\w{0,3}[kcg]\w{0,2}m[oe]\w{0,2}$")
-NOT_WAKE = {"become", "became", "becomes"}
+WAKE_SOUND = re.compile(r"^[db]\w{0,3}[kcgt]\w{0,2}[mn][aeiou]\w{0,2}$")  # Bakamau, Bacono, Botanov too
+NOT_WAKE = {"become", "became", "becomes", "batman", "decimal", "document", "dogma", "botany"}
 # Said during a follow up window, these end the conversation instead of getting an answer.
 DISMISS = {"not now", "stop", "never mind", "nevermind", "thanks", "thank you", "bye", "goodbye", "that's all"}
 FILLERS = {"hey", "hi", "hello", "okay", "ok", "oh", "so", "good", "morning", "wake", "up"}
@@ -146,7 +153,9 @@ def split_wake(text):
             continue  # "Duckomo hi": the first word alone is the wake word
         head = " ".join(words[i : i + n])
         joined = head.replace(" ", "")
-        sounds_like = WAKE_SOUND.match(joined) and words[i] not in NOT_WAKE
+        # Two words only sound alike when the first is short, like "duck como"; "bacon and" is not him.
+        short_start = n == 1 or len(words[i]) <= 4
+        sounds_like = short_start and WAKE_SOUND.match(joined) and words[i] not in NOT_WAKE
         if head in WAKE_PHRASES or sounds_like or SequenceMatcher(None, joined, "duckomo").ratio() >= bar:
             return " ".join(tokens[i + n :]).strip(" ,.!?")
     if i < len(words) and SequenceMatcher(None, words[i], "duckomo").ratio() >= 0.5:
@@ -248,7 +257,7 @@ class Ears:
             voiced.append(frame)
             silent = silent + 1 if level < max(150.0, floor * 1.6) else 0
             seconds = len(voiced) * FRAME_MS / 1000
-            if silent * FRAME_MS >= 600 or seconds >= 10:
+            if silent * FRAME_MS >= 900 or seconds >= 12:
                 if seconds < 0.4:  # a lone "Duckomo" is short, so only drop clicks
                     voiced, silent, pre, streak = [], 0, [], 0
                     continue
@@ -269,7 +278,10 @@ def transcribe(pcm):
     region = os.getenv("SPEECH_REGION", "eastus2")
     url = f"https://{region}.api.cognitive.microsoft.com/speechtotext/transcriptions:transcribe"
     url += "?api-version=2025-10-15"
-    definition = {"locales": ["en-US"], "phraseList": {"phrases": ["Duckomo", "Hey Duckomo"]}}
+    definition = {
+        "locales": ["en-US"],
+        "phraseList": {"phrases": ["Duckomo", "Hey Duckomo", "Quack quack", "dollar", "dollars", "cents"]},
+    }
     boundary = f"duckomo{int(time.time() * 1000)}"
     body = b"".join(
         [
@@ -295,19 +307,43 @@ WEB = {"on": os.getenv("WEB_SEARCH", "1") == "1"}
 
 
 def where_and_when():
-    """Today's date and time, and his home city when DUCK_CITY is set, so "today" and "near me" make sense."""
-    now = time.strftime("%A %d %B %Y, %H:%M UTC", time.gmtime())
+    """The exact local date and time, and his home city when DUCK_CITY is set, so "today" and "near me" work."""
+    now = time.strftime("%A, %B %d, %Y, %I:%M %p %Z").replace(" 0", " ")
     city = ", ".join(x for x in (os.getenv("DUCK_CITY"), os.getenv("DUCK_REGION")) if x)
     here = f" You live in {city}." if city else ""
-    return f"Right now it is {now}; convert to {os.getenv('DUCK_TIMEZONE', 'America/Chicago')} time.{here}"
+    return (
+        f"The exact local date and time right now is {now}.{here} Use this for any question about the time, "
+        "date or day; never search the web for them."
+    )
 
 
 def clean_for_speech(text):
-    """Drop citation links and URLs that web answers carry, since they are spoken aloud."""
+    """Drop his hidden working, citation links and URLs, since everything left is spoken aloud."""
+    thought = re.search(r"<think>(.*?)</think>", text, re.DOTALL)
+    if thought:
+        log("worked out:", " ".join(thought.group(1).split())[:300])
+    text = re.sub(r"<think>.*?(</think>|$)", "", text, flags=re.DOTALL)
     text = re.sub(r"\(?\[([^\]]+)\]\(https?://[^)]*\)\)?", "", text)
     text = re.sub(r"\(?https?://\S+\)?", "", text)
     text = re.sub(r"\s+([.,!?])", r"\1", text)
     return re.sub(r"\s{2,}", " ", text).strip()
+
+
+CURRENT = re.compile(
+    r"\b(current|currently|latest|today|tonight|tomorrow|yesterday|now|this (week|month|year)|recent|news|"
+    r"weather|score|won|winner|price|stock|president|prime minister|ceo|governor|mayor|who is the|who's the|"
+    r"election|released?)\b",
+    re.IGNORECASE,
+)
+
+
+CLOCK = re.compile(r"\b(what time|the time|what day|which day|the date|today's date|what date)\b", re.IGNORECASE)
+
+
+def needs_search(history):
+    """True when the latest question is about something that changes over time (but not the clock: he knows it)."""
+    last = next((m["content"] for m in reversed(history) if m.get("role") == "user"), "")
+    return bool(CURRENT.search(last)) and not CLOCK.search(last)
 
 
 def think(history):
@@ -331,7 +367,9 @@ def think(history):
             "instructions": instructions,
             "input": history[-8:],
             "tools": [tool],
-            "max_output_tokens": 300,
+            "max_output_tokens": 800,
+            # Questions about things that change must search, not answer from old memory.
+            "tool_choice": "required" if needs_search(history) else "auto",
         }
         try:
             result = http_json(endpoint + "/openai/v1/responses", headers, json.dumps(body).encode("utf-8"))
@@ -354,10 +392,10 @@ def think(history):
     body = {
         "model": model,
         "messages": [{"role": "system", "content": instructions}] + history[-8:],
-        "max_completion_tokens": 120,
+        "max_completion_tokens": 600,
     }
     result = http_json(endpoint + "/openai/v1/chat/completions", headers, json.dumps(body).encode("utf-8"))
-    return result["choices"][0]["message"]["content"].strip()
+    return clean_for_speech(result["choices"][0]["message"]["content"])
 
 
 def think_into(history, reply):
@@ -445,6 +483,20 @@ def cartoon(path, tmp):
             os.replace(shifted, path)
 
 
+ABBREVIATION = re.compile(r"(\b[A-Za-z]\.|\b(?:Mr|Mrs|Ms|Dr|St|Jr|Sr|vs|etc|No|Inc|Ltd|Co|Mt|approx)\.)$")
+
+
+def split_sentences(text):
+    """Split at sentence ends, but not after "U.S.", "Dr." or "e.g." so he does not stop mid sentence."""
+    pieces, out = [x for x in re.split(r"(?<=[.!?])\s+", text.strip()) if x], []
+    for piece in pieces:
+        if out and ABBREVIATION.search(out[-1]):
+            out[-1] += " " + piece
+        else:
+            out.append(piece)
+    return out
+
+
 def speak(text, style="friendly"):
     """Say text out loud, sentence by sentence: he starts talking while the next sentence is still being made.
 
@@ -455,7 +507,8 @@ def speak(text, style="friendly"):
         text = text[tag.end() :]
         if tag.group(1).lower() in STYLES:
             style = tag.group(1).lower()
-    sentences = [x for x in re.split(r"(?<=[.!?])\s+", text.strip()) if x] or [text]
+    text = re.sub(r"\s*\[(\w+)\]\s*", " ", text).strip()  # a mood tag in the middle is never read out
+    sentences = split_sentences(text) or [text]
     with tempfile.TemporaryDirectory() as tmp:
         ready = queue.Queue()
 
@@ -512,6 +565,9 @@ def play(out):
 
 
 def main():
+    # His system clock zone is locked to another country, so use his home zone for logs and "what time is it".
+    os.environ["TZ"] = os.getenv("DUCK_TIMEZONE", "America/Chicago")
+    time.tzset()
     for name in ("AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_API_KEY"):
         if not os.getenv(name):
             sys.exit(f"missing {name} in the environment")
@@ -568,7 +624,7 @@ def main():
             brain.join()
             if "error" in reply:
                 raise reply["error"]
-            answer = reply["answer"]
+            answer = reply["answer"] or "[friendly] Hmm, I got a bit tangled up. Can you ask me again?"
             t_brain = time.time() - t1
             history.append({"role": "assistant", "content": answer})
             log("answer:", answer)
