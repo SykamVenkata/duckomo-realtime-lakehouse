@@ -365,7 +365,11 @@ def neural_voice(text, style, path):
 
 def cartoon(path, tmp):
     """SoX effect on the neural voice (NEURAL_FX) that turns it into his cartoon duck voice."""
+    # pitch: his cartoon duck voice; compand + gain: evens out quiet syllables and plays as loud as possible
+    # without clipping. VOICE_LOUD=0 drops the loudness part.
     fx = os.getenv("NEURAL_FX", "pitch 450").split()
+    if os.getenv("VOICE_LOUD", "1") == "1":
+        fx += ["compand", "0.02,0.2", "6:-70,-60,-20", "-8", "-90", "0.05", "gain", "-n", "-0.5"]
     if fx:
         shifted = os.path.join(tmp, "fx.wav")
         if subprocess.run(["sox", "-q", path, shifted] + fx, stderr=subprocess.DEVNULL).returncode == 0:
@@ -423,6 +427,8 @@ def espeak_to(text, tmp, out):
 
 def play(out):
     subprocess.run(["amixer", "-q", "-c", "1", "cset", "name=Line Playback Switch", "on,on"], check=False)
+    for control in ("PCM", "Line DAC"):  # codec output volume to the top, every time
+        subprocess.run(["amixer", "-q", "-c", "1", "sset", control, "100%"], stderr=subprocess.DEVNULL, check=False)
     for _ in range(3):
         if subprocess.run(["pasuspender", "--"] + PLAYER + [out], stderr=subprocess.DEVNULL).returncode == 0:
             return
