@@ -286,17 +286,18 @@ def http_json(url, headers, body, timeout=30):
         return json.loads(r.read().decode("utf-8"))
 
 
-def transcribe(pcm):
-    """Fast transcription with a phrase list, so Azure expects the made up name "Duckomo"."""
+def transcribe_one(pcm, locale):
+    """Fast transcription in one language, with a phrase list so Azure expects the made up name "Duckomo".
+
+    Returns (text, confidence).
+    """
     region = os.getenv("SPEECH_REGION", "eastus2")
     url = f"https://{region}.api.cognitive.microsoft.com/speechtotext/transcriptions:transcribe"
     url += "?api-version=2025-10-15"
-    definition = {
-        # More than one locale turns on language identification: he hears English and Telugu.
-        "locales": os.getenv("SPEECH_LOCALES", "en-US,te-IN").split(","),
-        "phraseList": {"phrases": ["Duckomo", "Hey Duckomo", "Quack quack", "dollar", "dollars", "cents"]},
-    }
-    boundary = f"duckomo{int(time.time() * 1000)}"
+    definition = {"locales": [locale]}
+    if locale.startswith("en"):
+        definition["phraseList"] = {"phrases": ["Duckomo", "Hey Duckomo", "Quack quack", "dollar", "dollars", "cents"]}
+    boundary = f"duckomo{int(time.time() * 1000)}{locale}"
     body = b"".join(
         [
             f'--{boundary}\r\nContent-Disposition: form-data; name="definition"\r\n\r\n'.encode(),
@@ -313,8 +314,45 @@ def transcribe(pcm):
         "Accept": "application/json",
     }
     result = http_json(url, headers, body)
-    phrases = result.get("combinedPhrases") or []
-    return phrases[0].get("text", "") if phrases else ""
+    combined = result.get("combinedPhrases") or []
+    text = combined[0].get("text", "") if combined else ""
+    scores = [p.get("confidence", 0.0) for p in result.get("phrases", []) if "confidence" in p]
+    return text, (sum(scores) / len(scores) if scores else 0.0)
+
+
+def transcribe(pcm):
+    """Hear the clip in each language of SPEECH_LOCALES at the same time and keep the most confident one.
+
+    Telugu wins only when it really came out in Telugu script, so English stays the default.
+    """
+    locales = [x.strip() for x in os.getenv("SPEECH_LOCALES", "en-US,te-IN").split(",") if x.strip()]
+    if len(locales) == 1:
+        return transcribe_one(pcm, locales[0])[0]
+    heard = {}
+
+    def listen(locale):
+        try:
+            heard[locale] = transcribe_one(pcm, locale)
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            log(f"speech to text {locale} failed:", e)
+
+    workers = [threading.Thread(target=listen, args=(x,), daemon=True) for x in locales]
+    for w in workers:
+        w.start()
+    for w in workers:
+        w.join()
+    best, best_score = "", -1.0
+    for locale in locales:  # in order, so ties go to the first (English)
+        text, score = heard.get(locale, ("", 0.0))
+        if not text:
+            continue
+        if locale.startswith("te") and not re.search("[\u0c00-\u0c7f]", text):
+            continue
+        if score > best_score:
+            best, best_score = text, score
+    if len(heard) > 1:
+        log("languages:", ", ".join(f"{k} {v[1]:.2f} {v[0]!r}" for k, v in heard.items()))
+    return best
 
 
 WEB = {"on": os.getenv("WEB_SEARCH", "1") == "1"}
