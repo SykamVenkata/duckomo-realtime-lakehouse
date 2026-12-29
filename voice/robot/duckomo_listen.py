@@ -16,6 +16,7 @@ environment (systemd EnvironmentFile=/opt/duckomo/voice/.env):
   SPEECH_LOCALES       languages he listens for (default en-US,te-IN; several turn on language identification)
   TTS_VOICE_TE         Telugu neural voice (default te-IN-MohanNeural), used when an answer is in Telugu
   BEAK, BEAK_MAX, BEAK_DELAY   beak moves while he talks (1, opens up to 0.7, starts 0.35 s in)
+  EARS_MIN             quietest sound level that can start a clip (default 120; lower hears further)
   VOICE_ENGINE         neural (default) or espeak
   FOLLOW_UP_SECONDS    how long after an answer a question needs no wake word (default 20)
   WEB_SEARCH           1 (default) lets the brain search the web for current answers; 0 turns it off
@@ -171,7 +172,9 @@ def split_wake(text):
         # Two words only sound alike when the first is short, like "duck como"; "bacon and" is not him.
         short_start = n == 1 or len(words[i]) <= 4
         sounds_like = short_start and WAKE_SOUND.match(joined) and words[i] not in NOT_WAKE
-        if head in WAKE_PHRASES or sounds_like or SequenceMatcher(None, joined, "duckomo").ratio() >= bar:
+        # "Doctor Mom", "Doctor Mo", "Doc Moe", "Duck Moe": the two halves of his name heard as two words.
+        split_name = n == 2 and re.match(r"^(doctor|doc|duck|dock) m[aeiou]\w{0,2}$", head)
+        if head in WAKE_PHRASES or split_name or sounds_like or SequenceMatcher(None, joined, "duckomo").ratio() >= bar:
             return " ".join(tokens[i + n :]).strip(" ,.!?")
     if i < len(words) and SequenceMatcher(None, words[i], "duckomo").ratio() >= 0.5:
         log("almost woke:", words[i])  # add common misses to WAKE_PHRASES
@@ -215,6 +218,7 @@ class Ears:
         self.rec = None
         self.levels = []
         self.empty = 0  # clips in a row that held no words (a fan or a charger, not a person)
+        self.empty_at = 0.0  # when the last empty clip ended
 
     def start(self):
         if self.proc is None:
@@ -251,7 +255,7 @@ class Ears:
     def phrase(self, timeout=None):
         """Wait for speech, return its PCM when the speaker pauses; None on timeout."""
         self.start()
-        started, voiced, silent, pre, streak = time.time(), [], 0, [], 0
+        started, voiced, silent, pre, streak, near, told = time.time(), [], 0, [], 0, 0, 0.0
         while True:
             frame = self.proc.stdout.read(FRAME_BYTES)
             if len(frame) < FRAME_BYTES:
@@ -265,15 +269,24 @@ class Ears:
             if not voiced:
                 pre = (pre + [frame])[-35:]  # keep about 1 s before speech starts, so "Duckomo" is not clipped
                 # After empty clips in a row, a voice must be louder to count, so steady noise stops costing calls.
-                start = max(180.0, floor * 2.2) * (1 + 0.5 * min(self.empty, 4))
+                # The extra margin is small (at most 1.5x) and fades after 30 quiet seconds, so a voice from
+                # across the room is never locked out for long.
+                if self.empty and time.time() - self.empty_at > 30:
+                    self.empty = 0
+                start = max(float(os.getenv("EARS_MIN", "120")), floor * 1.8) * (1 + 0.25 * min(self.empty, 2))
                 streak = streak + 1 if level > start else 0
-                if streak >= 3:
+                # A sound clearly above the room but too quiet to count is logged, so range can be tuned.
+                near = near + 1 if floor * 1.3 < level <= start else 0
+                if near == 4 and time.time() - told > 15:
+                    log(f"quiet sound: level {level:.0f}, needs {start:.0f} (room {floor:.0f})")
+                    told = time.time()
+                if streak >= 2:
                     voiced, silent = pre[:], 0
                 elif timeout and time.time() - started > timeout:
                     return None
                 continue
             voiced.append(frame)
-            silent = silent + 1 if level < max(150.0, floor * 1.6) else 0
+            silent = silent + 1 if level < max(110.0, floor * 1.4) else 0
             seconds = len(voiced) * FRAME_MS / 1000
             if silent * FRAME_MS >= 900 or seconds >= 12:
                 if seconds < 0.4:  # a lone "Duckomo" is short, so only drop clicks
@@ -739,6 +752,7 @@ def main():
                 log(f"clip {len(pcm) / (RATE * 2):.1f}s:", repr(heard))
             if not heard:
                 ears.empty += 1
+                ears.empty_at = time.time()
                 continue
             ears.empty = 0
             question = split_wake(heard)
@@ -757,7 +771,7 @@ def main():
             if not question:
                 speak("Yes?")
                 ears.start()
-                pcm = ears.phrase(timeout=7)
+                pcm = ears.phrase(timeout=10)
                 question = transcribe(pcm) if pcm else ""
                 ears.stop()
                 if not question:
