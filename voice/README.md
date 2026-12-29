@@ -51,6 +51,46 @@ python -m venv .venv
 .venv\Scripts\python duckomo_voice.py --say "Hi, I am Duckomo"   # speaker test
 ```
 
+## Talk without the laptop (on the robot)
+
+`voice/robot/` lets Duckomo™ listen with his own onboard microphone and answer with no laptop at all.
+It runs on the robot's Python 3.8 with the standard library only, as a systemd service that starts at boot.
+
+```
+his onboard mic -> voice detector -> Azure AI Speech (speech to text) -> wake word "Duckomo"
+-> brain (Microsoft Foundry) -> Azure AI Speech neural voice with emotion -> his speaker
+```
+
+* **Mic:** on the standard `snd_soc_tlv320aic3x` driver his mic is the `Mic2R` input of the codec. The service
+  switches the unused `Line1` inputs off, routes `Mic2R` into both capture channels and sets the mic gain to 60%.
+* **Wake word:** say "Duckomo" (or "Hey Duckomo"). Speech to text uses a phrase list for the name, and close
+  spellings like "Doctor Mo" also count. For 20 seconds after an answer, a follow up needs no wake word.
+* **Feelings:** the brain starts each answer with a tag such as `[excited]`, `[hopeful]` or `[sad]`, and the neural
+  voice speaks it in that style. He starts talking after the first sentence is ready.
+* **Fallback:** if the neural voice is unreachable he answers with the espeak-ng voice instead.
+
+Install (laptop PowerShell, from the repo root):
+
+```powershell
+scp voice\robot\duckomo_listen.py voice\robot\duckomo-voice.service wonderduck@192.168.4.30:/tmp/
+scp voice\.env wonderduck@192.168.4.30:/tmp/duckomo-voice.env
+```
+
+Then on the robot:
+
+```bash
+sudo mkdir -p /opt/duckomo/voice
+sudo mv /tmp/duckomo_listen.py /opt/duckomo/voice/
+sudo install -m 600 -o wonderduck /tmp/duckomo-voice.env /opt/duckomo/voice/.env && rm /tmp/duckomo-voice.env
+sudo mv /tmp/duckomo-voice.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now duckomo-voice
+journalctl -u duckomo-voice -f
+```
+
+The log shows each clip, what was heard, the answer and how long each step took. Stop him listening with
+`sudo systemctl disable --now duckomo-voice`.
+
 ## Troubleshooting
 
 | What you see | What it means |
@@ -59,6 +99,8 @@ python -m venv .venv
 | `ssh: connect to host ... timed out` | The robot is off, or not on the same Wi‑Fi. |
 | `Device or resource busy` | PulseAudio held the speaker for a moment. The script steps it aside and retries. |
 | No sound and no error | Check the sudoers rule above, and that `ROBOT_AUDIO=plughw:aic3104`. |
+| He never wakes, and `heard:` lines show noise | Check the mic routing: `amixer -c 1 sget 'Right PGA Mixer Mic2R'` should be on. |
+| A follow up is ignored | It came more than `FOLLOW_UP_SECONDS` after his answer. Say "Duckomo" again. |
 | Studio shows "Voltage detection or protection recovery" | His battery is low. Shut him down and charge him. |
 
 ## Licenses
@@ -66,3 +108,4 @@ python -m venv .venv
 espeak-ng is GPL v3 and SoX is GPL v2 or later. The script runs them as separate programs and does not include their code,
 and the GPL does not cover the audio they produce.
 faster-whisper is MIT, the `openai` SDK is Apache 2.0 and the `anthropic` SDK is MIT.
+The neural voice is Azure AI Speech text to speech; follow Microsoft's transparency guidance and keep it clear the voice is synthetic.
