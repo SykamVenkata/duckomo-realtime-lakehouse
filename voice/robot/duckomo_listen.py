@@ -24,6 +24,7 @@ import json
 import math
 import os
 import queue
+import random
 import re
 import subprocess
 import sys
@@ -68,6 +69,10 @@ PERSONA = "\n".join(
         "[excited], [friendly], [hopeful], [sad], [whispering] or [terrified]. Example: "
         "[excited] I walked 0.89 metres on my very first try!",
         '- Plain spoken words only: no emojis, no markdown, no lists, no symbols, no URLs (say "duckomo dot com").',
+        "- Talk like a person reacting in the moment. In about half your answers, use one natural filler or "
+        'reaction such as "Well,", "Oh wow!", "Ooh,", "Uh,", "You know," or "Quack!", and never more than one. '
+        'A quick "hmm" already plays before you answer, so do not start with "hmm". Use "..." for a short '
+        'thinking pause. Never write "haha"; say "Oh, that is funny!" instead.',
         "- You cannot read your live sensors yet. If asked for live numbers, say you cannot check them "
         "yet and offer the last known facts.",
         "- If asked to walk or move, say movement by voice is coming soon.",
@@ -292,10 +297,42 @@ def think(history):
     return result["choices"][0]["message"]["content"].strip()
 
 
+def think_into(history, reply):
+    """Run think() in a thread and keep its answer or error for the main loop."""
+    try:
+        reply["answer"] = think(history)
+    except Exception as e:  # handed back to the main loop, which logs it
+        reply["error"] = e
+
+
 # ---------------------------------------------------------------- voice
 
 
 STYLES = {"cheerful", "excited", "friendly", "hopeful", "sad", "whispering", "terrified", "chat"}
+
+
+def spoken(text):
+    """Escape text for SSML and turn "..." into a short spoken pause."""
+    return re.sub(r"\s*(\.\.\.|\u2026)\s*", '<break time="350ms"/> ', escape(text)).strip()
+
+
+# Quick sounds he makes while his brain works, so he reacts at once like a person.
+THINKING = [("Hmm...", "friendly"), ("Ooh!", "excited"), ("Hmm, let me think.", "friendly"), ("Oh!", "cheerful")]
+
+
+def make_thinking_sounds():
+    """Make the thinking sounds once at start up, so they play with no network wait."""
+    folder = tempfile.mkdtemp(prefix="duckomo-thinking-")
+    sounds = []
+    for i, (text, style) in enumerate(THINKING):
+        path = os.path.join(folder, f"t{i}.wav")
+        try:
+            neural_voice(text, style, path)
+            cartoon(path, folder)
+            sounds.append(path)
+        except (urllib.error.URLError, OSError) as e:
+            log("thinking sound skipped:", e)
+    return sounds
 
 
 def neural_voice(text, style, path):
@@ -308,7 +345,7 @@ def neural_voice(text, style, path):
         '<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" '
         'xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="en-US">'
         f'<voice name="{voice}"><mstts:express-as style="{style}">'
-        f'<prosody pitch="{pitch}" rate="{rate}">{escape(text)}</prosody>'
+        f'<prosody pitch="{pitch}" rate="{rate}">{spoken(text)}</prosody>'
         "</mstts:express-as></voice></speak>"
     )
     req = urllib.request.Request(
@@ -405,6 +442,7 @@ def main():
     ears, history, answered_at = Ears(), [], 0.0
     follow_up = float(os.getenv("FOLLOW_UP_SECONDS", "20"))
     log("listening for 'Duckomo'")
+    thinking = make_thinking_sounds() if os.getenv("THINKING_SOUNDS", "1") == "1" else []
     speak("[cheerful] Quack! I am awake and listening.")
     while True:
         try:
@@ -442,7 +480,15 @@ def main():
                 log("question:", question)
             history.append({"role": "user", "content": question})
             t1 = time.time()
-            answer = think(history)
+            reply = {}
+            brain = threading.Thread(target=think_into, args=(history, reply), daemon=True)
+            brain.start()
+            if thinking:
+                play(random.choice(thinking))  # "Hmm..." while the brain works
+            brain.join()
+            if "error" in reply:
+                raise reply["error"]
+            answer = reply["answer"]
             t_brain = time.time() - t1
             history.append({"role": "assistant", "content": answer})
             log("answer:", answer)
