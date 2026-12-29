@@ -11,7 +11,8 @@ environment (systemd EnvironmentFile=/opt/duckomo/voice/.env):
   AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_API_KEY, AZURE_OPENAI_DEPLOYMENT  brain and speech key
   SPEECH_REGION        region of the Foundry resource (default eastus2)
   ROBOT_AUDIO          ALSA device (default plughw:aic3104)
-  TTS_VOICE, TTS_PITCH, TTS_RATE   neural voice (default en-US-DavisNeural, +8%, +5%)
+  TTS_VOICE, TTS_PITCH, TTS_RATE   neural voice (default en-US-GuyNeural, +20%, +12%)
+  NEURAL_FX            SoX effect on the neural voice (default "pitch 450", a cartoon duck)
   VOICE_ENGINE         neural (default) or espeak
   FOLLOW_UP_SECONDS    how long after an answer a question needs no wake word (default 20)
   VOICE_SPEED, VOICE_PITCH, VOICE_EFFECT   espeak fallback voice
@@ -300,9 +301,9 @@ STYLES = {"cheerful", "excited", "friendly", "hopeful", "sad", "whispering", "te
 def neural_voice(text, style, path):
     """Azure AI Speech neural voice with an emotion style; same key and region as speech to text."""
     region = os.getenv("SPEECH_REGION", "eastus2")
-    voice = os.getenv("TTS_VOICE", "en-US-DavisNeural")
-    pitch = os.getenv("TTS_PITCH", "+8%")
-    rate = os.getenv("TTS_RATE", "+5%")
+    voice = os.getenv("TTS_VOICE", "en-US-GuyNeural")
+    pitch = os.getenv("TTS_PITCH", "+20%")
+    rate = os.getenv("TTS_RATE", "+12%")
     ssml = (
         '<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" '
         'xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="en-US">'
@@ -323,6 +324,15 @@ def neural_voice(text, style, path):
     )
     with urllib.request.urlopen(req, timeout=20) as r, open(path, "wb") as f:
         f.write(r.read())
+
+
+def cartoon(path, tmp):
+    """SoX effect on the neural voice (NEURAL_FX) that turns it into his cartoon duck voice."""
+    fx = os.getenv("NEURAL_FX", "pitch 450").split()
+    if fx:
+        shifted = os.path.join(tmp, "fx.wav")
+        if subprocess.run(["sox", "-q", path, shifted] + fx, stderr=subprocess.DEVNULL).returncode == 0:
+            os.replace(shifted, path)
 
 
 def speak(text, style="friendly"):
@@ -346,6 +356,7 @@ def speak(text, style="friendly"):
                     if os.getenv("VOICE_ENGINE", "neural") != "neural":
                         raise OSError("neural voice switched off")
                     neural_voice(sentence, style, out)
+                    cartoon(out, tmp)
                 except (urllib.error.URLError, OSError) as e:
                     if i == 0:
                         log("neural voice failed, using espeak:", e)
