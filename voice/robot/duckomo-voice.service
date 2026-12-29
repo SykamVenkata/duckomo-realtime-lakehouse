@@ -1,0 +1,25 @@
+# Duckomo voice on the robot: he listens for "Duckomo" and answers out loud, no laptop needed.
+# Install steps are in voice/README.md. Secrets come from /opt/duckomo/voice/.env.
+[Unit]
+Description=Duckomo voice (wake word, Azure AI Speech, Foundry brain)
+Wants=network-online.target sound.target
+After=network-online.target sound.target
+
+[Service]
+Type=simple
+User=wonderduck
+WorkingDirectory=/opt/duckomo/voice
+EnvironmentFile=/opt/duckomo/voice/.env
+Environment=PYTHONUNBUFFERED=1
+Environment=ROBOT_AUDIO=plughw:aic3104
+# Lets pasuspender ask the desktop sound server to step aside; 1000 is the robot user's id (check with: id -u).
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+# His onboard mic is wired to the codec's MIC2R/LINE2R pin ("Mic2R" in the standard driver).
+# The Line1 inputs are unused and only add noise, so they are switched off.
+ExecStartPre=/bin/sh -c 'for s in "Left PGA Mixer Line1L" "Left PGA Mixer Line1R" "Right PGA Mixer Line1L" "Right PGA Mixer Line1R"; do amixer -q -c 1 sset "$s" off; done; amixer -q -c 1 sset "Left PGA Mixer Mic2R" on; amixer -q -c 1 sset "Right PGA Mixer Mic2R" on; amixer -q -c 1 sset PGA 60%% cap; true'
+ExecStart=/usr/bin/python3 /opt/duckomo/voice/duckomo_listen.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

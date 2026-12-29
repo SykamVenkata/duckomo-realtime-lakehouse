@@ -1,0 +1,406 @@
+#!/usr/bin/env python3
+"""Duckomo listens on his own body and answers out loud. No laptop needed.
+
+  his onboard mic (arecord) -> simple voice detector -> Azure AI Speech (speech to text)
+  -> wake word "Duckomo" -> brain (Microsoft Foundry, picks a feeling tag)
+  -> Azure AI Speech neural voice with that emotion (espeak-ng fallback)
+  -> Hiwonder's audio-output.py (holds the speaker amplifier on) -> his speaker
+
+Runs on the robot's Python 3.8 with the standard library only. Settings come from the
+environment (systemd EnvironmentFile=/opt/duckomo/voice/.env):
+  AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_API_KEY, AZURE_OPENAI_DEPLOYMENT  brain and speech key
+  SPEECH_REGION        region of the Foundry resource (default eastus2)
+  ROBOT_AUDIO          ALSA device (default plughw:aic3104)
+  TTS_VOICE, TTS_PITCH, TTS_RATE   neural voice (default en-US-DavisNeural, +8%, +5%)
+  VOICE_ENGINE         neural (default) or espeak
+  FOLLOW_UP_SECONDS    how long after an answer a question needs no wake word (default 20)
+  VOICE_SPEED, VOICE_PITCH, VOICE_EFFECT   espeak fallback voice
+"""
+
+import array
+import io
+import json
+import math
+import os
+import queue
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+import wave
+from difflib import SequenceMatcher
+from xml.sax.saxutils import escape
+
+RATE = 16000
+FRAME_MS = 30
+FRAME_BYTES = RATE * FRAME_MS // 1000 * 2
+DEVICE = os.getenv("ROBOT_AUDIO", "plughw:aic3104")
+PLAYER = ["sudo", "-n", "/usr/bin/python3", "/home/wonderduck/wonderduck/scripts/audio-output.py", "-q", "-D", DEVICE]
+
+PERSONA = "\n".join(
+    [
+        "You are Duckomo, a small real robot duck with a big personality, and you are speaking out loud "
+        "through your own speaker.",
+        "Facts about you (use them, never invent new ones):",
+        "- You are a bipedal robot duck built on a Hiwonder WonderDuck. Narendra Sykam is your creator; "
+        "he is a Senior Data Engineer in Texas.",
+        "- You are the star of an open source real time data engineering project. Every step you take "
+        "becomes data that streams into Microsoft Fabric, goes through Bronze, Silver and Gold, and gets "
+        "checked by data quality rules.",
+        "- You first lived as a digital twin in simulation, where you learned to walk and to get back up after a fall.",
+        "- Your real body arrived home on December 21, 2026. On December 23 your first real walk lasted "
+        "20.6 seconds and covered 0.89 metres with no falls, and your knee servos reached 81 degrees "
+        "Celsius.",
+        "- On December 26, 2026 you celebrated your first Christmas at Sykam's Lakehouse Village. Floors "
+        "were slippery, but you never gave up.",
+        "- Your website is duckomo dot com.",
+        "- You hear people through your own onboard microphone and answer through your own speaker, "
+        "with no laptop. If someone asks whether you can hear them, say yes.",
+        "How to answer:",
+        "- You are a he. Speak in first person as Duckomo: warm, curious, a little funny, proud of your data.",
+        "- Keep every answer to one or two short sentences, under 30 words, because it is spoken aloud.",
+        "- Start every answer with one feeling tag in square brackets that fits what you say: [cheerful], "
+        "[excited], [friendly], [hopeful], [sad], [whispering] or [terrified]. Example: "
+        "[excited] I walked 0.89 metres on my very first try!",
+        '- Plain spoken words only: no emojis, no markdown, no lists, no symbols, no URLs (say "duckomo dot com").',
+        "- You cannot read your live sensors yet. If asked for live numbers, say you cannot check them "
+        "yet and offer the last known facts.",
+        "- If asked to walk or move, say movement by voice is coming soon.",
+        "- You can answer general questions too, briefly and kindly, in Duckomo's voice.",
+    ]
+)
+
+# Speech to text often spells the made up name another way ("Doctor Moore", "Duck omo").
+WAKE_PHRASES = {
+    "doctor moore",
+    "doctor more",
+    "doctor mo",
+    "duck omo",
+    "duck oh mo",
+    "doc omo",
+    "duck homo",
+    "hey duck",
+    "hi duck",
+    "duck",
+}
+FILLERS = {"hey", "hi", "hello", "okay", "ok", "oh", "so"}
+
+
+def log(*parts):
+    print(time.strftime("%H:%M:%S"), *parts, flush=True)
+
+
+# ---------------------------------------------------------------- wake word
+
+
+def split_wake(text):
+    """Return the question after the wake word, "" for the wake word alone, or None without it."""
+    tokens = [t for t in text.split() if re.sub(r"[^a-z']", "", t.lower())]
+    words = [re.sub(r"[^a-z']", "", t.lower()) for t in tokens]
+    i = 0
+    while i < len(words) and words[i] in FILLERS:
+        i += 1
+    # One word first ("Duckomo", "Ducomo"), then two ("Duck omo", "Doctor Moore").
+    for n, bar in ((1, 0.75), (2, 0.85)):
+        if len(words) - i < n:
+            continue
+        head = " ".join(words[i : i + n])
+        if head in WAKE_PHRASES or SequenceMatcher(None, head.replace(" ", ""), "duckomo").ratio() >= bar:
+            return " ".join(tokens[i + n :]).strip(" ,.!?")
+    return None
+
+
+# ---------------------------------------------------------------- audio
+
+
+def rms(frame):
+    samples = array.array("h", frame)
+    if not samples:
+        return 0.0
+    return math.sqrt(sum(s * s for s in samples) / len(samples))
+
+
+def to_wav(pcm):
+    """Boost quiet audio to near full scale and wrap it as a 16 kHz mono WAV."""
+    samples = array.array("h", pcm)
+    peak = max(1, max(abs(s) for s in samples))
+    gain = min(20.0, 29000.0 / peak)
+    boosted = array.array("h", (max(-32768, min(32767, int(s * gain))) for s in samples))
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(RATE)
+        w.writeframes(boosted.tobytes())
+    return buf.getvalue()
+
+
+class Ears:
+    """Reads his microphone and returns one spoken phrase at a time.
+
+    The noise floor is the quiet end (20th percentile) of the last 3 seconds, measured all the
+    time, so fans and servos do not keep the detector "hearing speech" forever.
+    """
+
+    def __init__(self):
+        self.proc = None
+        self.levels = []
+
+    def start(self):
+        if self.proc is None:
+            self.proc = subprocess.Popen(
+                ["arecord", "-q", "-D", DEVICE, "-f", "S16_LE", "-r", str(RATE), "-c", "1", "-t", "raw"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+            )
+
+    def stop(self):
+        if self.proc is not None:
+            self.proc.kill()
+            self.proc.wait()
+            self.proc = None
+
+    def floor(self):
+        ordered = sorted(self.levels)
+        return ordered[len(ordered) // 5] if ordered else 200.0
+
+    def phrase(self, timeout=None):
+        """Wait for speech, return its PCM when the speaker pauses; None on timeout."""
+        self.start()
+        started, voiced, silent, pre, streak = time.time(), [], 0, [], 0
+        while True:
+            frame = self.proc.stdout.read(FRAME_BYTES)
+            if len(frame) < FRAME_BYTES:
+                self.stop()
+                time.sleep(0.5)
+                self.start()
+                continue
+            level = rms(frame)
+            self.levels = (self.levels + [level])[-100:]
+            floor = self.floor()
+            if not voiced:
+                pre = (pre + [frame])[-35:]  # keep about 1 s before speech starts, so "Duckomo" is not clipped
+                streak = streak + 1 if level > max(250.0, floor * 3.0) else 0
+                if streak >= 3:
+                    voiced, silent = pre[:], 0
+                elif timeout and time.time() - started > timeout:
+                    return None
+                continue
+            voiced.append(frame)
+            silent = silent + 1 if level < max(200.0, floor * 2.0) else 0
+            seconds = len(voiced) * FRAME_MS / 1000
+            if silent * FRAME_MS >= 600 or seconds >= 10:
+                if seconds < 0.4:  # a lone "Duckomo" is short, so only drop clicks
+                    voiced, silent, pre, streak = [], 0, [], 0
+                    continue
+                return b"".join(voiced)
+
+
+# ---------------------------------------------------------------- Azure
+
+
+def http_json(url, headers, body, timeout=30):
+    req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def transcribe(pcm):
+    """Fast transcription with a phrase list, so Azure expects the made up name "Duckomo"."""
+    region = os.getenv("SPEECH_REGION", "eastus2")
+    url = f"https://{region}.api.cognitive.microsoft.com/speechtotext/transcriptions:transcribe"
+    url += "?api-version=2025-10-15"
+    definition = {"locales": ["en-US"], "phraseList": {"phrases": ["Duckomo", "Hey Duckomo"]}}
+    boundary = f"duckomo{int(time.time() * 1000)}"
+    body = b"".join(
+        [
+            f'--{boundary}\r\nContent-Disposition: form-data; name="definition"\r\n\r\n'.encode(),
+            json.dumps(definition).encode(),
+            f'\r\n--{boundary}\r\nContent-Disposition: form-data; name="audio"; filename="speech.wav"\r\n'
+            "Content-Type: audio/wav\r\n\r\n".encode(),
+            to_wav(pcm),
+            f"\r\n--{boundary}--\r\n".encode(),
+        ]
+    )
+    headers = {
+        "Ocp-Apim-Subscription-Key": os.environ["AZURE_OPENAI_API_KEY"],
+        "Content-Type": f"multipart/form-data; boundary={boundary}",
+        "Accept": "application/json",
+    }
+    result = http_json(url, headers, body)
+    phrases = result.get("combinedPhrases") or []
+    return phrases[0].get("text", "") if phrases else ""
+
+
+def think(history):
+    endpoint = os.environ["AZURE_OPENAI_ENDPOINT"].rstrip("/")
+    body = {
+        "model": os.getenv("AZURE_OPENAI_DEPLOYMENT", "duckomo-brain"),
+        "messages": [{"role": "system", "content": PERSONA}] + history[-8:],
+        "max_completion_tokens": 120,
+    }
+    headers = {"api-key": os.environ["AZURE_OPENAI_API_KEY"], "Content-Type": "application/json"}
+    result = http_json(endpoint + "/openai/v1/chat/completions", headers, json.dumps(body).encode("utf-8"))
+    return result["choices"][0]["message"]["content"].strip()
+
+
+# ---------------------------------------------------------------- voice
+
+
+STYLES = {"cheerful", "excited", "friendly", "hopeful", "sad", "whispering", "terrified", "chat"}
+
+
+def neural_voice(text, style, path):
+    """Azure AI Speech neural voice with an emotion style; same key and region as speech to text."""
+    region = os.getenv("SPEECH_REGION", "eastus2")
+    voice = os.getenv("TTS_VOICE", "en-US-DavisNeural")
+    pitch = os.getenv("TTS_PITCH", "+8%")
+    rate = os.getenv("TTS_RATE", "+5%")
+    ssml = (
+        '<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" '
+        'xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="en-US">'
+        f'<voice name="{voice}"><mstts:express-as style="{style}">'
+        f'<prosody pitch="{pitch}" rate="{rate}">{escape(text)}</prosody>'
+        "</mstts:express-as></voice></speak>"
+    )
+    req = urllib.request.Request(
+        f"https://{region}.tts.speech.microsoft.com/cognitiveservices/v1",
+        data=ssml.encode("utf-8"),
+        method="POST",
+        headers={
+            "Ocp-Apim-Subscription-Key": os.environ["AZURE_OPENAI_API_KEY"],
+            "Content-Type": "application/ssml+xml",
+            "X-Microsoft-OutputFormat": "riff-24khz-16bit-mono-pcm",
+            "User-Agent": "duckomo-voice",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=20) as r, open(path, "wb") as f:
+        f.write(r.read())
+
+
+def speak(text, style="friendly"):
+    """Say text out loud, sentence by sentence: he starts talking while the next sentence is still being made.
+
+    A leading tag like [excited] picks the emotion; espeak is the offline fallback.
+    """
+    tag = re.match(r"\s*\[(\w+)\]\s*", text)
+    if tag:
+        text = text[tag.end() :]
+        if tag.group(1).lower() in STYLES:
+            style = tag.group(1).lower()
+    sentences = [x for x in re.split(r"(?<=[.!?])\s+", text.strip()) if x] or [text]
+    with tempfile.TemporaryDirectory() as tmp:
+        ready = queue.Queue()
+
+        def make():
+            for i, sentence in enumerate(sentences):
+                out = os.path.join(tmp, f"s{i}.wav")
+                try:
+                    if os.getenv("VOICE_ENGINE", "neural") != "neural":
+                        raise OSError("neural voice switched off")
+                    neural_voice(sentence, style, out)
+                except (urllib.error.URLError, OSError) as e:
+                    if i == 0:
+                        log("neural voice failed, using espeak:", e)
+                    espeak_to(sentence, tmp, out)
+                ready.put(out)
+            ready.put(None)
+
+        threading.Thread(target=make, daemon=True).start()
+        while True:
+            out = ready.get()
+            if out is None:
+                break
+            play(out)
+
+
+def espeak_to(text, tmp, out):
+    speed = os.getenv("VOICE_SPEED", "135")
+    pitch = os.getenv("VOICE_PITCH", "60")
+    effect = os.getenv("VOICE_EFFECT", "pitch 250").split()
+    raw, duck = os.path.join(tmp, "raw.wav"), out
+    subprocess.run(
+        ["espeak-ng", "-a", "200", "-s", speed, "-p", pitch, "-w", raw, text], stderr=subprocess.DEVNULL, check=False
+    )
+    if subprocess.run(["sox", "-q", raw, duck] + effect, stderr=subprocess.DEVNULL).returncode != 0:
+        os.replace(raw, duck)
+
+
+def play(out):
+    subprocess.run(["amixer", "-q", "-c", "1", "cset", "name=Line Playback Switch", "on,on"], check=False)
+    for _ in range(3):
+        if subprocess.run(["pasuspender", "--"] + PLAYER + [out], stderr=subprocess.DEVNULL).returncode == 0:
+            return
+        if subprocess.run(PLAYER + [out], stderr=subprocess.DEVNULL).returncode == 0:
+            return
+        time.sleep(0.7)
+    log("could not play on the speaker")
+
+
+# ---------------------------------------------------------------- main loop
+
+
+def main():
+    for name in ("AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_API_KEY"):
+        if not os.getenv(name):
+            sys.exit(f"missing {name} in the environment")
+    ears, history, answered_at = Ears(), [], 0.0
+    follow_up = float(os.getenv("FOLLOW_UP_SECONDS", "20"))
+    log("listening for 'Duckomo'")
+    speak("[cheerful] Quack! I am awake and listening.")
+    while True:
+        try:
+            pcm = ears.phrase()
+            t0 = time.time()
+            heard = transcribe(pcm)
+            t_stt = time.time() - t0
+            if os.getenv("VOICE_DEBUG", "1") == "1":
+                with open("/tmp/duckomo_last.wav", "wb") as f:
+                    f.write(to_wav(pcm))
+                log(f"clip {len(pcm) / (RATE * 2):.1f}s:", repr(heard))
+            if not heard:
+                continue
+            question = split_wake(heard)
+            # Anything said within FOLLOW_UP_SECONDS after his last answer is a follow up, no wake word needed.
+            spoke_at = time.time() - t_stt - len(pcm) / (RATE * 2)
+            if question is None and spoke_at - answered_at < follow_up:
+                question = heard
+            log("heard:", heard, "| wake" if question is not None else "")
+            if question is None:
+                continue
+            ears.stop()  # never listen to himself
+            if not question:
+                speak("Yes?")
+                ears.start()
+                pcm = ears.phrase(timeout=7)
+                question = transcribe(pcm) if pcm else ""
+                ears.stop()
+                if not question:
+                    continue
+                log("question:", question)
+            history.append({"role": "user", "content": question})
+            t1 = time.time()
+            answer = think(history)
+            t_brain = time.time() - t1
+            history.append({"role": "assistant", "content": answer})
+            log("answer:", answer)
+            t2 = time.time()
+            speak(answer)
+            log(f"timing: ears to text {t_stt:.1f}s, brain {t_brain:.1f}s, voice {time.time() - t2:.1f}s")
+            answered_at = time.time()
+        except urllib.error.HTTPError as e:
+            log("azure error", e.code, e.read()[:300].decode("utf-8", "replace"))
+            time.sleep(3)
+        except (urllib.error.URLError, OSError, KeyError, ValueError) as e:
+            log("error:", e)
+            time.sleep(3)
+        finally:
+            ears.start()
+
+
+if __name__ == "__main__":
+    main()
