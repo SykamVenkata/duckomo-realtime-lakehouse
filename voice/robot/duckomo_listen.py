@@ -83,10 +83,20 @@ WAKE_PHRASES = {
     "duck oh mo",
     "doc omo",
     "duck homo",
+    "dacomo",
+    "dakomo",
+    "ducomo",
+    "dukomo",
+    "duck como",
+    "duck comer",
+    "doug",
+    "hey doug",
     "hey duck",
     "hi duck",
     "duck",
 }
+# Sound alike: a "d" sound, a k or g sound, then "mo" (Dacomo, Duck como, Ducomo).
+WAKE_SOUND = re.compile(r"^d\w{0,3}[kcg]\w{0,2}m[oe]\w{0,2}$")
 FILLERS = {"hey", "hi", "hello", "okay", "ok", "oh", "so"}
 
 
@@ -104,13 +114,18 @@ def split_wake(text):
     i = 0
     while i < len(words) and words[i] in FILLERS:
         i += 1
-    # One word first ("Duckomo", "Ducomo"), then two ("Duck omo", "Doctor Moore").
-    for n, bar in ((1, 0.75), (2, 0.85)):
+    # Two words first ("Duck omo", "Doctor Moore"), then one ("Duckomo", "Ducomo").
+    for n, bar in ((2, 0.85), (1, 0.75)):
         if len(words) - i < n:
             continue
+        if n == 2 and SequenceMatcher(None, words[i], "duckomo").ratio() >= 0.75:
+            continue  # "Duckomo hi": the first word alone is the wake word
         head = " ".join(words[i : i + n])
-        if head in WAKE_PHRASES or SequenceMatcher(None, head.replace(" ", ""), "duckomo").ratio() >= bar:
+        joined = head.replace(" ", "")
+        if head in WAKE_PHRASES or WAKE_SOUND.match(joined) or SequenceMatcher(None, joined, "duckomo").ratio() >= bar:
             return " ".join(tokens[i + n :]).strip(" ,.!?")
+    if i < len(words) and SequenceMatcher(None, words[i], "duckomo").ratio() >= 0.5:
+        log("almost woke:", words[i])  # add common misses to WAKE_PHRASES
     return None
 
 
@@ -148,21 +163,36 @@ class Ears:
 
     def __init__(self):
         self.proc = None
+        self.rec = None
         self.levels = []
 
     def start(self):
         if self.proc is None:
-            self.proc = subprocess.Popen(
+            self.rec = subprocess.Popen(
                 ["arecord", "-q", "-D", DEVICE, "-f", "S16_LE", "-r", str(RATE), "-c", "1", "-t", "raw"],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
             )
+            # Take out the motor hum (steady tones near 500 and 1600 Hz) and low rumble, so a voice
+            # from further away still stands out. HUM_FILTER= (empty) turns it off.
+            hum = os.getenv("HUM_FILTER", "highpass 150 bandreject 510 60h bandreject 1600 120h").split()
+            if hum:
+                raw = ["-t", "raw", "-r", str(RATE), "-e", "signed", "-b", "16", "-c", "1"]
+                self.proc = subprocess.Popen(
+                    ["sox", "-q", "--buffer", "960"] + raw + ["-"] + raw + ["-"] + hum,
+                    stdin=self.rec.stdout,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                )
+                self.rec.stdout.close()
+            else:
+                self.proc = self.rec
 
     def stop(self):
-        if self.proc is not None:
-            self.proc.kill()
-            self.proc.wait()
-            self.proc = None
+        for p in {self.proc, self.rec} - {None}:
+            p.kill()
+            p.wait()
+        self.proc = self.rec = None
 
     def floor(self):
         ordered = sorted(self.levels)
@@ -184,14 +214,14 @@ class Ears:
             floor = self.floor()
             if not voiced:
                 pre = (pre + [frame])[-35:]  # keep about 1 s before speech starts, so "Duckomo" is not clipped
-                streak = streak + 1 if level > max(250.0, floor * 3.0) else 0
+                streak = streak + 1 if level > max(180.0, floor * 2.2) else 0
                 if streak >= 3:
                     voiced, silent = pre[:], 0
                 elif timeout and time.time() - started > timeout:
                     return None
                 continue
             voiced.append(frame)
-            silent = silent + 1 if level < max(200.0, floor * 2.0) else 0
+            silent = silent + 1 if level < max(150.0, floor * 1.6) else 0
             seconds = len(voiced) * FRAME_MS / 1000
             if silent * FRAME_MS >= 600 or seconds >= 10:
                 if seconds < 0.4:  # a lone "Duckomo" is short, so only drop clicks

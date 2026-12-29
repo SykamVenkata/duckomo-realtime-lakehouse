@@ -62,9 +62,11 @@ his onboard mic -> voice detector -> Azure AI Speech (speech to text) -> wake wo
 ```
 
 * **Mic:** on the standard `snd_soc_tlv320aic3x` driver his mic is the `Mic2R` input of the codec. The service
-  switches the unused `Line1` inputs off, routes `Mic2R` into both capture channels and sets the mic gain to 60%.
+  switches the unused `Line1` inputs off, routes `Mic2R` into both capture channels and sets the mic gain to 75%.
+  SoX filters out the motor hum (`HUM_FILTER`), so normal speech works from about a metre away.
 * **Wake word:** say "Duckomo" (or "Hey Duckomo"). Speech to text uses a phrase list for the name, and close
-  spellings like "Doctor Mo" also count. For 20 seconds after an answer, a follow up needs no wake word.
+  spellings like "Doctor Mo", "Dacomo" or "Duck como" also count; "Hey Duck" works too. Near misses
+  are logged as `almost woke`. For 20 seconds after an answer, a follow up needs no wake word.
 * **Feelings:** the brain starts each answer with a tag such as `[excited]`, `[hopeful]` or `[sad]`, and the neural
   voice speaks it in that style. He starts talking after the first sentence is ready.
 * **Fallback:** if the neural voice is unreachable he answers with the espeak-ng voice instead.
