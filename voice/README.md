@@ -71,7 +71,7 @@ his onboard mic -> voice detector -> Azure AI Speech (speech to text) -> wake wo
 * **Feelings:** the brain starts each answer with a tag such as `[excited]`, `[hopeful]` or `[sad]`, and the neural
   voice speaks it in that style, shifted up with SoX into an original cartoon duck voice (`NEURAL_FX`).
   He starts talking after the first sentence is ready.
-* **Talks like a person:** while his brain works he says a quick "Hmm..." or "Ooh!" (made once at start up,
+* **Talks like a person:** while his brain works he usually says a short "Hmm...", "Ooh!" or "Ah!", never the same one twice in a row (made once at start up,
   `THINKING_SOUNDS=0` turns it off). About half his answers use one natural filler such as "Well," or "Oh wow!",
   and "..." becomes a short spoken pause.
 * **Fallback:** if the neural voice is unreachable he answers with the espeak-ng voice instead.

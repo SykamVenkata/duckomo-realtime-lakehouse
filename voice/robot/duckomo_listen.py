@@ -317,7 +317,13 @@ def spoken(text):
 
 
 # Quick sounds he makes while his brain works, so he reacts at once like a person.
-THINKING = [("Hmm...", "friendly"), ("Ooh!", "excited"), ("Hmm, let me think.", "friendly"), ("Oh!", "cheerful")]
+THINKING = [
+    ("Hmm...", "friendly"),
+    ("Ooh!", "excited"),
+    ("Oh!", "cheerful"),
+    ("Mmm...", "friendly"),
+    ("Ah!", "cheerful"),
+]
 
 
 def make_thinking_sounds():
@@ -449,6 +455,7 @@ def main():
     follow_up = float(os.getenv("FOLLOW_UP_SECONDS", "20"))
     log("listening for 'Duckomo'")
     thinking = make_thinking_sounds() if os.getenv("THINKING_SOUNDS", "1") == "1" else []
+    last_sound = None
     speak("[cheerful] Quack! I am awake and listening.")
     while True:
         try:
@@ -489,8 +496,11 @@ def main():
             reply = {}
             brain = threading.Thread(target=think_into, args=(history, reply), daemon=True)
             brain.start()
-            if thinking:
-                play(random.choice(thinking))  # "Hmm..." while the brain works
+            # A short "Hmm..." while the brain works: most of the time, never the same one twice in a row.
+            if thinking and random.random() < 0.7:
+                choices = [t for t in thinking if t != last_sound] or thinking
+                last_sound = random.choice(choices)
+                play(last_sound)
             brain.join()
             if "error" in reply:
                 raise reply["error"]
