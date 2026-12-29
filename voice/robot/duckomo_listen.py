@@ -51,8 +51,7 @@ PERSONA = "\n".join(
         "- You are the star of an open source real time data engineering project. Every step you take "
         "becomes data that streams into Microsoft Fabric, goes through Bronze, Silver and Gold, and gets "
         "checked by data quality rules.",
-        "- You first lived as a digital twin in simulation, where you learned to walk and to get back up "
-        "after a fall.",
+        "- You first lived as a digital twin in simulation, where you learned to walk and to get back up after a fall.",
         "- Your real body arrived home on December 21, 2026. On December 23 your first real walk lasted "
         "20.6 seconds and covered 0.89 metres with no falls, and your knee servos reached 81 degrees "
         "Celsius.",
@@ -76,8 +75,18 @@ PERSONA = "\n".join(
 )
 
 # Speech to text often spells the made up name another way ("Doctor Moore", "Duck omo").
-WAKE_PHRASES = {"doctor moore", "doctor more", "doctor mo", "duck omo", "duck oh mo", "doc omo", "duck homo",
-                "hey duck", "hi duck", "duck"}
+WAKE_PHRASES = {
+    "doctor moore",
+    "doctor more",
+    "doctor mo",
+    "duck omo",
+    "duck oh mo",
+    "doc omo",
+    "duck homo",
+    "hey duck",
+    "hi duck",
+    "duck",
+}
 FILLERS = {"hey", "hi", "hello", "okay", "ok", "oh", "so"}
 
 
@@ -99,9 +108,9 @@ def split_wake(text):
     for n, bar in ((1, 0.75), (2, 0.85)):
         if len(words) - i < n:
             continue
-        head = " ".join(words[i:i + n])
+        head = " ".join(words[i : i + n])
         if head in WAKE_PHRASES or SequenceMatcher(None, head.replace(" ", ""), "duckomo").ratio() >= bar:
-            return " ".join(tokens[i + n:]).strip(" ,.!?")
+            return " ".join(tokens[i + n :]).strip(" ,.!?")
     return None
 
 
@@ -207,14 +216,16 @@ def transcribe(pcm):
     url += "?api-version=2025-10-15"
     definition = {"locales": ["en-US"], "phraseList": {"phrases": ["Duckomo", "Hey Duckomo"]}}
     boundary = f"duckomo{int(time.time() * 1000)}"
-    body = b"".join([
-        f"--{boundary}\r\nContent-Disposition: form-data; name=\"definition\"\r\n\r\n".encode(),
-        json.dumps(definition).encode(),
-        f"\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"audio\"; filename=\"speech.wav\"\r\n"
-        "Content-Type: audio/wav\r\n\r\n".encode(),
-        to_wav(pcm),
-        f"\r\n--{boundary}--\r\n".encode(),
-    ])
+    body = b"".join(
+        [
+            f'--{boundary}\r\nContent-Disposition: form-data; name="definition"\r\n\r\n'.encode(),
+            json.dumps(definition).encode(),
+            f'\r\n--{boundary}\r\nContent-Disposition: form-data; name="audio"; filename="speech.wav"\r\n'
+            "Content-Type: audio/wav\r\n\r\n".encode(),
+            to_wav(pcm),
+            f"\r\n--{boundary}--\r\n".encode(),
+        ]
+    )
     headers = {
         "Ocp-Apim-Subscription-Key": os.environ["AZURE_OPENAI_API_KEY"],
         "Content-Type": f"multipart/form-data; boundary={boundary}",
@@ -278,7 +289,7 @@ def speak(text, style="friendly"):
     """
     tag = re.match(r"\s*\[(\w+)\]\s*", text)
     if tag:
-        text = text[tag.end():]
+        text = text[tag.end() :]
         if tag.group(1).lower() in STYLES:
             style = tag.group(1).lower()
     sentences = [x for x in re.split(r"(?<=[.!?])\s+", text.strip()) if x] or [text]
@@ -312,8 +323,9 @@ def espeak_to(text, tmp, out):
     pitch = os.getenv("VOICE_PITCH", "60")
     effect = os.getenv("VOICE_EFFECT", "pitch 250").split()
     raw, duck = os.path.join(tmp, "raw.wav"), out
-    subprocess.run(["espeak-ng", "-a", "200", "-s", speed, "-p", pitch, "-w", raw, text],
-                   stderr=subprocess.DEVNULL, check=False)
+    subprocess.run(
+        ["espeak-ng", "-a", "200", "-s", speed, "-p", pitch, "-w", raw, text], stderr=subprocess.DEVNULL, check=False
+    )
     if subprocess.run(["sox", "-q", raw, duck] + effect, stderr=subprocess.DEVNULL).returncode != 0:
         os.replace(raw, duck)
 
