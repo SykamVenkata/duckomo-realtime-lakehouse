@@ -111,6 +111,8 @@ WAKE_PHRASES = {
     "doug",
     "hey doug",
     "bacamo",
+    "napomo",
+    "buffalo",
     "hey back",
     "hey duck",
     "hi duck",
@@ -343,6 +345,16 @@ CLOCK = re.compile(r"\b(what time|the time|what day|which day|the date|today's d
 def needs_search(history):
     """True when the latest question is about something that changes over time (but not the clock: he knows it)."""
     last = next((m["content"] for m in reversed(history) if m.get("role") == "user"), "")
+    if re.search(r"\bhear me\b", last, re.IGNORECASE):
+        return False  # "can you hear me now" is about his ears, not the news
+    # "Yes" after "Want to hear more?" must look it up again, not make the rest up.
+    said = [m["content"] for m in history if m.get("role") == "assistant"]
+    if (
+        said
+        and "hear more" in said[-1].lower()
+        and re.match(r"\s*(yes|yeah|yep|sure|ok|okay|please|tell me)", last, re.I)
+    ):
+        return True
     return bool(CURRENT.search(last)) and not CLOCK.search(last)
 
 
@@ -396,6 +408,22 @@ def think(history):
     }
     result = http_json(endpoint + "/openai/v1/chat/completions", headers, json.dumps(body).encode("utf-8"))
     return clean_for_speech(result["choices"][0]["message"]["content"])
+
+
+def trim(answer):
+    """Keep spoken answers short: whole sentences up to about ANSWER_WORDS words, then offer more."""
+    limit = int(os.getenv("ANSWER_WORDS", "30"))
+    sentences = split_sentences(answer)
+    if len(answer.split()) <= limit or len(sentences) < 2:
+        return answer
+    kept, words = [], 0
+    for sentence in sentences:
+        if kept and words + len(sentence.split()) > limit:
+            break
+        kept.append(sentence)
+        words += len(sentence.split())
+    short = " ".join(kept)
+    return short if "hear more" in short.lower() else short + " Want to hear more?"
 
 
 def think_into(history, reply):
@@ -502,12 +530,12 @@ def speak(text, style="friendly"):
 
     A leading tag like [excited] picks the emotion; espeak is the offline fallback.
     """
-    tag = re.match(r"\s*\[(\w+)\]\s*", text)
+    tag = re.match(r"\s*\[([^\]]{1,20})\]\s*", text)
     if tag:
         text = text[tag.end() :]
-        if tag.group(1).lower() in STYLES:
-            style = tag.group(1).lower()
-    text = re.sub(r"\s*\[(\w+)\]\s*", " ", text).strip()  # a mood tag in the middle is never read out
+        if tag.group(1).strip().lower() in STYLES:
+            style = tag.group(1).strip().lower()
+    text = re.sub(r"\s*\[[^\]]{1,20}\]\s*", " ", text).strip()  # no tag like [cheerful] or [oh wow!] is read out
     sentences = split_sentences(text) or [text]
     with tempfile.TemporaryDirectory() as tmp:
         ready = queue.Queue()
@@ -624,7 +652,7 @@ def main():
             brain.join()
             if "error" in reply:
                 raise reply["error"]
-            answer = reply["answer"] or "[friendly] Hmm, I got a bit tangled up. Can you ask me again?"
+            answer = trim(reply["answer"] or "[friendly] Hmm, I got a bit tangled up. Can you ask me again?")
             t_brain = time.time() - t1
             history.append({"role": "assistant", "content": answer})
             log("answer:", answer)
