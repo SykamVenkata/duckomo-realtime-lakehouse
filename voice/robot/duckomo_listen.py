@@ -171,7 +171,9 @@ def split_wake(text):
         # Two words only sound alike when the first is short, like "duck como"; "bacon and" is not him.
         short_start = n == 1 or len(words[i]) <= 4
         sounds_like = short_start and WAKE_SOUND.match(joined) and words[i] not in NOT_WAKE
-        if head in WAKE_PHRASES or sounds_like or SequenceMatcher(None, joined, "duckomo").ratio() >= bar:
+        # "Doctor Mom", "Doctor Mo", "Doc Moe", "Duck Moe": the two halves of his name heard as two words.
+        split_name = n == 2 and re.match(r"^(doctor|doc|duck|dock) m[aeiou]\w{0,2}$", head)
+        if head in WAKE_PHRASES or split_name or sounds_like or SequenceMatcher(None, joined, "duckomo").ratio() >= bar:
             return " ".join(tokens[i + n :]).strip(" ,.!?")
     if i < len(words) and SequenceMatcher(None, words[i], "duckomo").ratio() >= 0.5:
         log("almost woke:", words[i])  # add common misses to WAKE_PHRASES
