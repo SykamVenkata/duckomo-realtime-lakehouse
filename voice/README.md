@@ -64,6 +64,9 @@ his onboard mic -> voice detector -> Azure AI Speech (speech to text) -> wake wo
 * **Mic:** on the standard `snd_soc_tlv320aic3x` driver his mic is the `Mic2R` input of the codec. The service
   switches the unused `Line1` inputs off, routes `Mic2R` into both capture channels and sets the mic gain to 75%.
   SoX filters out the motor hum (`HUM_FILTER`), so normal speech works from about a metre away.
+* **USB mic:** his built in mic only hears voices up close, so a plugged in USB mic is used automatically
+  (`ROBOT_MIC=auto`), checked each time he starts listening; without one he falls back to the built in mic.
+  `ROBOT_MIC=onboard` forces the built in mic.
 * **Wake word:** say "Duckomo" (or "Hey Duckomo"). Speech to text uses a phrase list for the name, and close
   spellings like "Doctor Mo", "Dacomo" or "Duck como" also count; "Hey Duck", "Hello Duckomo", "Good morning, Duckomo", "Wake up, Duckomo" and
   "Quack quack" (alone or before his name) work too. Near misses

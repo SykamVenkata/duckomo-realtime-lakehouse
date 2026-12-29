@@ -17,6 +17,7 @@ environment (systemd EnvironmentFile=/opt/duckomo/voice/.env):
   TTS_VOICE_TE         Telugu neural voice (default te-IN-MohanNeural), used when an answer is in Telugu
   BEAK, BEAK_MAX, BEAK_DELAY   beak moves while he talks (1, opens up to 0.7, starts 0.35 s in)
   EARS_MIN             quietest sound level that can start a clip (default 120; lower hears further)
+  ROBOT_MIC            auto (default: a USB mic when plugged in, else the built in one), onboard, or a device
   VOICE_ENGINE         neural (default) or espeak
   FOLLOW_UP_SECONDS    how long after an answer a question needs no wake word (default 20)
   WEB_SEARCH           1 (default) lets the brain search the web for current answers; 0 turns it off
@@ -206,6 +207,30 @@ def to_wav(pcm):
     return buf.getvalue()
 
 
+def pick_mic():
+    """Which microphone to record from.
+
+    ROBOT_MIC=auto (default) uses a plugged in USB or other extra capture device when there is one, because his
+    built in mic only hears voices up close, and falls back to the built in codec. ROBOT_MIC=onboard forces the
+    built in mic; any other value is used as the ALSA device name. Checked every time the ears start, so a mic
+    plugged in while he runs is picked up after his next answer.
+    """
+    choice = os.getenv("ROBOT_MIC", "auto")
+    if choice == "onboard":
+        return DEVICE
+    if choice != "auto":
+        return choice
+    try:
+        listing = subprocess.run(["arecord", "-l"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return DEVICE
+    for match in re.finditer(r"^card \d+: (\S+) \[[^\]]*\], device (\d+):", listing, re.M):
+        card, device = match.group(1), match.group(2)
+        if card != "aic3104":  # anything that is not his built in codec is an added mic
+            return f"plughw:CARD={card},DEV={device}"
+    return DEVICE
+
+
 class Ears:
     """Reads his microphone and returns one spoken phrase at a time.
 
@@ -216,14 +241,19 @@ class Ears:
     def __init__(self):
         self.proc = None
         self.rec = None
+        self.mic = None
         self.levels = []
         self.empty = 0  # clips in a row that held no words (a fan or a charger, not a person)
         self.empty_at = 0.0  # when the last empty clip ended
 
     def start(self):
         if self.proc is None:
+            mic = pick_mic()
+            if mic != self.mic:
+                log("ears:", mic)
+                self.mic = mic
             self.rec = subprocess.Popen(
-                ["arecord", "-q", "-D", DEVICE, "-f", "S16_LE", "-r", str(RATE), "-c", "1", "-t", "raw"],
+                ["arecord", "-q", "-D", mic, "-f", "S16_LE", "-r", str(RATE), "-c", "1", "-t", "raw"],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
             )
