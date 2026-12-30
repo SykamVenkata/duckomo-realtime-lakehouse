@@ -120,6 +120,10 @@ WAKE_PHRASES = {
     "doc omo",
     "duck homo",
     "dacomo",
+    "gatamo",
+    "gadamo",
+    "gatomo",
+    "godomo",
     "dakomo",
     "ducomo",
     "dukomo",
@@ -136,9 +140,11 @@ WAKE_PHRASES = {
     "duck",
 }
 # Sound alike: a "d" sound, a k or g sound, then "mo" (Dacomo, Duck como, Ducomo).
-WAKE_SOUND = re.compile(r"^[db]\w{0,3}[kcgt]\w{0,2}[mn][aeiou]\w{0,2}$")  # Bakamau, Bacono, Botanov too
+WAKE_SOUND = re.compile(r"^[dbg]\w{0,3}[kcgt]\w{0,2}[mn][aeiou]\w{0,2}$")  # Bakamau, Bacono, Botanov too
 NOT_WAKE = {"become", "became", "becomes", "batman", "decimal", "document", "dogma", "botany"}
 # Said during a follow up window, these end the conversation instead of getting an answer.
+# One word follow ups he answers; any other lone word ("Home.", "Call.") is usually noise misheard.
+SHORT_REPLIES = {"yes", "yeah", "yep", "no", "nope", "sure", "ok", "okay", "please", "why", "how", "really", "what"}
 DISMISS = {"not now", "stop", "never mind", "nevermind", "thanks", "thank you", "bye", "goodbye", "that's all"}
 FILLERS = {"hey", "hi", "hello", "okay", "ok", "oh", "so", "good", "morning", "wake", "up"}
 
@@ -418,7 +424,12 @@ CURRENT = re.compile(
 )
 
 
-ABOUT_HIM = re.compile(r"\b(talk|talked|talking|spoke|speak|chat|chatted|met|meet) (to|with)\b", re.IGNORECASE)
+ABOUT_HIM = re.compile(
+    r"\b(talk|talked|talking|spoke|speak|chat|chatted|met|meet) (to|with)\b"
+    r"|\b(have|did) you (done|do|learn|learned|learnt|been|seen|heard|remember|remembered|made|built)\b"
+    r"|\byou (done|learned|learnt|remembered)\b",
+    re.IGNORECASE,
+)
 
 CLOCK = re.compile(r"\b(what time|the time|what day|which day|the date|today's date|what date)\b", re.IGNORECASE)
 
@@ -514,8 +525,8 @@ def trim(answer, extra=0):
         return answer
     kept, words = [], 0
     for sentence in sentences:
-        if kept and words + len(sentence.split()) > limit:
-            break
+        if kept and words + len(sentence.split()) > limit and words >= 10:
+            break  # under 10 words is only an opener like "Oh wow, I checked!", so keep the real answer too
         kept.append(sentence)
         words += len(sentence.split())
     short = " ".join(kept)
@@ -926,7 +937,8 @@ def main():
                     log("heard:", heard, "| conversation ended")
                     answered_at = 0.0
                     continue
-                question = heard
+                if len(re.findall(r"\w+", heard)) > 1 or re.sub(r"[^a-z]", "", heard.lower()) in SHORT_REPLIES:
+                    question = heard
             log("heard:", heard, "| wake" if question is not None else "")
             if question is None:
                 continue
