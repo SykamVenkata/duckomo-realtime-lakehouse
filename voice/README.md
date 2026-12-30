@@ -89,6 +89,10 @@ his onboard mic -> voice detector -> Azure AI Speech (speech to text) -> wake wo
   `robot.mouth` intent on `/run/robotd.sock` (`BEAK`, `BEAK_MAX`, `BEAK_DELAY`). robotd only moves it while he is
   standing; in REST it is ignored. If the link to robotd drops, that sentence is skipped and the next one
   connects again; only a missing socket or no permission turns the beak off until a restart.
+* **Lets you finish:** a question ends after a 1.5 second pause (`END_SILENCE_MS`) and can run up to 30 seconds
+  (`QUESTION_SECONDS`). If it ends mid thought, on a word like "and", "um" or "because", he waits up to
+  5 more seconds (`MORE_SECONDS`) and joins what you say next. A question of 25 words or more
+  (`REPHRASE_WORDS`) gets summed up in one sentence ("So you want to know ...") before he answers.
 * **Fallback:** if the neural voice is unreachable he answers with the espeak-ng voice instead.
 
 Install (laptop PowerShell, from the repo root):
