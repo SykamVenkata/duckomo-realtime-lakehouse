@@ -700,9 +700,11 @@ def move_beak(path, done):
             for _ in range(5):  # always end with his beak closed
                 mouth(0.0)
                 time.sleep(0.04)
-    except (OSError, ValueError, wave.Error) as e:
-        log("beak off:", e)
+    except (FileNotFoundError, PermissionError) as e:
+        log("beak off until restart:", e)
         BEAK["on"] = False  # no robotd socket or no permission: stop trying until restart
+    except (OSError, ValueError, wave.Error) as e:
+        log("beak skipped this sentence:", e)  # a dropped robotd link: the next sentence connects again
 
 
 def play(out):
