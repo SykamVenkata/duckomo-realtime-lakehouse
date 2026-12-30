@@ -245,6 +245,7 @@ class Ears:
         self.levels = []
         self.empty = 0  # clips in a row that held no words (a fan or a charger, not a person)
         self.empty_at = 0.0  # when the last empty clip ended
+        self.lost_at = 0.0  # when the mic stream last stopped
 
     def start(self):
         if self.proc is None:
@@ -285,6 +286,9 @@ class Ears:
         while True:
             frame = self.proc.stdout.read(FRAME_BYTES)
             if len(frame) < FRAME_BYTES:
+                if time.time() - self.lost_at > 30:
+                    log("mic stopped, restarting it (is another app using the mic?)")
+                    self.lost_at = time.time()
                 self.stop()
                 time.sleep(0.5)
                 self.start()
