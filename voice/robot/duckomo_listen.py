@@ -25,6 +25,7 @@ environment (systemd EnvironmentFile=/opt/duckomo/voice/.env):
   DIARY_PATH           his diary of what people ask him and what he says (default ~/.duckomo/diary.jsonl);
                        DIARY=0 turns it off. DIARY_RECENT and DIARY_MATCHES: lines he reads back (30 and 8)
   VOICE_COMMANDS       1 (default) lets spoken commands move him (sit, stand, look, nod, kick...); 0 turns them off
+  NOISE_REDUCE, NOISE_AMOUNT, NOISE_SECONDS   learns his fan noise for 3 s at start up and subtracts it (1, 0.2, 3)
   REPHRASE_WORDS       questions this long or longer get summed up in one sentence before the answer (default 25)
   WEB_SEARCH           1 (default) lets the brain search the web for current answers; 0 turns it off
   DUCK_CITY, DUCK_REGION, DUCK_COUNTRY, DUCK_TIMEZONE   his home, for local answers (optional)
@@ -237,6 +238,33 @@ def to_wav(pcm):
     return buf.getvalue()
 
 
+NOISE_PROFILE = "/tmp/duckomo_noise.prof"
+
+
+def learn_noise():
+    """Record a few quiet seconds of his own fan and hum, so sox noisered can take them out of every clip.
+
+    The head fan is a steady noise, which is exactly what noise reduction removes well, so quieter
+    and further voices stand out. NOISE_REDUCE=0 turns it off.
+    """
+    if os.path.exists(NOISE_PROFILE):
+        os.remove(NOISE_PROFILE)
+    if os.getenv("NOISE_REDUCE", "1") != "1":
+        return
+    wav = "/tmp/duckomo_noise.wav"
+    seconds = os.getenv("NOISE_SECONDS", "3")
+    record = ["arecord", "-q", "-D", DEVICE, "-f", "S16_LE", "-r", str(RATE), "-c", "1", "-d", seconds, wav]
+    try:
+        if subprocess.run(record, stderr=subprocess.DEVNULL, timeout=15).returncode == 0:
+            subprocess.run(["sox", "-q", wav, "-n", "noiseprof", NOISE_PROFILE], stderr=subprocess.DEVNULL, timeout=15)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        log("noise not learned:", e)
+    finally:
+        if os.path.exists(wav):
+            os.remove(wav)
+    log("noise profile learned" if os.path.exists(NOISE_PROFILE) else "noise profile not learned")
+
+
 class Ears:
     """Reads his microphone and returns one spoken phrase at a time.
 
@@ -262,6 +290,8 @@ class Ears:
             # Take out the motor hum (steady tones near 500 and 1600 Hz) and low rumble, so a voice
             # from further away still stands out. HUM_FILTER= (empty) turns it off.
             hum = os.getenv("HUM_FILTER", "highpass 150 bandreject 510 60h bandreject 1600 120h").split()
+            if os.path.exists(NOISE_PROFILE):  # subtract the fan noise he learned at start up
+                hum += ["noisered", NOISE_PROFILE, os.getenv("NOISE_AMOUNT", "0.2")]
             if hum:
                 raw = ["-t", "raw", "-r", str(RATE), "-e", "signed", "-b", "16", "-c", "1"]
                 self.proc = subprocess.Popen(
@@ -1258,6 +1288,7 @@ def main():
     for name in ("AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_API_KEY"):
         if not os.getenv(name):
             sys.exit(f"missing {name} in the environment")
+    learn_noise()  # before he listens or talks, while the room holds only his own fan
     ears, history, answered_at = Ears(), [], 0.0
     follow_up = float(os.getenv("FOLLOW_UP_SECONDS", "20"))
     log("listening for 'Duckomo'")

@@ -106,6 +106,10 @@ his onboard mic -> voice detector -> Azure AI Speech (speech to text) -> wake wo
   "turn left / right", "turn around", "step left / right" and "come here" send slow `robot.move` velocities for
   2 to 4 seconds and then `robot.stop` (`WALK_SCALE` scales the speeds, `WALK_MAX_SECONDS` caps the time, default 5). They are answered without the brain, so they are
   quick. Most need him standing with his walking policy on ("stand up" first). Walking by voice comes later.
+* **Fan noise reduction:** at start up, before he greets you, he records 3 seconds of the room (his head fan and
+  hum) and every clip after that goes through `sox noisered` with that profile (`NOISE_REDUCE=0` turns it off,
+  `NOISE_AMOUNT` 0.2 sets how hard, higher removes more but can blur words). Keep the room quiet for the first
+  seconds after a restart.
 * **Fallback:** if the neural voice is unreachable he answers with the espeak-ng voice instead.
 
 Install (laptop PowerShell, from the repo root):
