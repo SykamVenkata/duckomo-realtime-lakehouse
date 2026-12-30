@@ -102,7 +102,9 @@ his onboard mic -> voice detector -> Azure AI Speech (speech to text) -> wake wo
   diary and "Duckomo, diary on" to start it again. Read it with `tail ~/.duckomo/diary.jsonl`.
 * **Voice commands:** short spoken commands move him through robotd on `/run/robotd.sock` (`VOICE_COMMANDS=0`
   turns them off): "sit down", "stand up", "rest", "stop", "look left / right / up / down / at me", "nod",
-  "shake your head", "quack", "kick", "peck" and "do a roll". They are answered without the brain, so they are
+  "shake your head", "quack", "kick" (left or right) and "peck". Walking: "walk forward", "go back",
+  "turn left / right", "turn around", "step left / right" and "come here" send slow `robot.move` velocities for
+  2 to 4 seconds and then `robot.stop` (`WALK_SCALE` scales the speeds, `WALK_MAX_SECONDS` caps the time, default 5). They are answered without the brain, so they are
   quick. Most need him standing with his walking policy on ("stand up" first). Walking by voice comes later.
 * **Fallback:** if the neural voice is unreachable he answers with the espeak-ng voice instead.
 

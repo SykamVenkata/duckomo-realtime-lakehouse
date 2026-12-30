@@ -109,8 +109,9 @@ PERSONA = "\n".join(
         "- You cannot read your live sensors yet. If asked for live numbers, say you cannot check them "
         "yet and offer the last known facts.",
         "- You can do these moves when someone says them: sit down, stand up, rest, stop, look left, right, up, "
-        "down or at me, nod, shake your head, quack, kick, peck and do a roll. If asked what you can do, name a few. "
-        "Walking by voice is coming soon.",
+        "down or at me, nod, shake your head, quack, kick (left or right), peck, walk forward or back, turn left "
+        "or right, turn around, step left or right and come here. If asked what you can do, name a few. You cannot "
+        "roll yet.",
         "- If asked to sing, happily sing a tiny song you make up on the spot: two to four short rhyming lines "
         "about being a duck, data or the person, with a quack or two. Only your own new words, never lines "
         "from a real song, even if asked for one; then offer to make up another.",
@@ -169,7 +170,7 @@ TELUGU_WAKE = re.compile(r"^\s*(?:హే|హాయ్|హలో)?[\s,]*(డ\S{0,
 
 
 # His other name. Spelled the ways speech to text writes it.
-NEEMA = {"neema", "nima", "nema", "neemah", "neima", "neeema"}
+NEEMA = {"neema", "nima", "nema", "neemah", "neima", "neeema", "lima", "meema"}
 
 
 def split_wake(text):
@@ -867,22 +868,85 @@ def move(text):
     if is_(r"nod|nod your head|say yes|yes yes"):
         gesture(["up", "down", "up", "down"])
         return "[cheerful] Yes yes!"
-    if is_(r"shake your head|say no|no no|shake head"):
+    if is_(r"shake your head|say no|no no|shake head|shake|shake it|sheikh|sheth|shaykh"):
         gesture(["left", "right", "left", "right"])
         return "[friendly] Nope!"
     if is_(r"quack|quack for me|make a sound|honk"):
         robot_call("robot.sound", {"tag": "chirp"})
         return ""  # the quack is the answer
-    if is_(r"kick|kick the ball|kick it|give it a kick"):
-        robot_call("robot.do", {"skill": "kick_left"}, timeout=10.0)
+    side = is_(r"kick|kick the ball|kick it|give it a kick|kick (left|right)(?: foot)?|(left|right) kick")
+    if side:
+        foot = side.group(1) or side.group(2) or "left"
+        robot_call("robot.do", {"skill": "kick_" + foot}, timeout=10.0)
         return "[excited] Kick!"
     if is_(r"peck|pick it up|pick up|grab it|pick that up"):
         robot_call("robot.do", {"skill": "ground_pick"}, timeout=10.0)
         return "[cheerful] Peck peck!"
-    if is_(r"do a roll|roll|roll over|do a trick|do a roulade"):
-        robot_call("robot.do", {"skill": "roulade"}, timeout=10.0)
-        return "[excited] Wheee!"
+    if is_(r"do a roll|roll|roll over|do a roulade"):
+        return "[hopeful] I have not learned to roll yet. Want to see a kick instead?"
+    walk = is_(
+        r"(walk|go|move|come) (forward|ahead|straight|back|backward|backwards)"
+        r"|(turn|spin) (left|right|around)|(step|walk|move) (left|right)|come here"
+    )
+    if walk:
+        return walk_by_voice(walk.group(0))
     return None
+
+
+WALK = {  # what each phrase drives: forward m/s, left m/s, turn rad/s (left positive), seconds
+    "forward": (0.12, 0.0, 0.0, 2.5),
+    "back": (-0.08, 0.0, 0.0, 2.0),
+    "turn left": (0.0, 0.0, 0.6, 2.0),
+    "turn right": (0.0, 0.0, -0.6, 2.0),
+    "turn around": (0.0, 0.0, 0.8, 4.0),
+    "step left": (0.0, 0.08, 0.0, 2.0),
+    "step right": (0.0, -0.08, 0.0, 2.0),
+    "come here": (0.12, 0.0, 0.0, 3.5),
+}
+
+
+def walk_by_voice(phrase):
+    """Drive robot.move for a few seconds, then stop. Speeds stay slow (WALK_SCALE scales them)."""
+    words = phrase.split()
+    if phrase == "come here":
+        kind = "come here"
+    elif words[0] in ("turn", "spin"):
+        kind = "turn " + words[-1]
+    elif words[-1] in ("left", "right"):
+        kind = "step " + words[-1]
+    elif words[-1].startswith("back"):
+        kind = "back"
+    else:
+        kind = "forward"
+    policy, limp = posture()
+    log("posture:", policy, "limp" if limp else "")
+    if limp or policy not in ("stand", "walk"):
+        return "[friendly] I need to be standing first. Say stand up!"
+    vx, vy, vyaw, seconds = WALK[kind]
+    scale = float(os.getenv("WALK_SCALE", "1.0"))
+    seconds = min(seconds, float(os.getenv("WALK_MAX_SECONDS", "5")))
+    twist = {"vx": vx * scale, "vy": vy * scale, "vyaw": vyaw * scale}
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.connect("/run/robotd.sock")
+            message = (json.dumps({"jsonrpc": "2.0", "method": "robot.move", "params": twist}) + "\n").encode()
+            end = time.time() + seconds
+            while time.time() < end:  # continuous intent: keep sending, or he stops by himself
+                sock.sendall(message)
+                time.sleep(0.1)
+    except OSError as e:
+        raise RobotError(str(e)) from e
+    finally:
+        try:
+            robot_call("robot.stop")
+        except RobotError as e:
+            log("stop after walking failed:", e)
+    log("walked:", kind, twist, f"{seconds:.1f}s")
+    return {
+        "forward": "[excited] Waddle waddle!",
+        "back": "[cheerful] Backing up!",
+        "come here": "[excited] Coming!",
+    }.get(kind, "[cheerful] Wheee!")
 
 
 def body_command(question):
