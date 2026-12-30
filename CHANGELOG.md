@@ -4,6 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semant
 
 ## [Unreleased]
 ### Added
+- Voice on the robot: fan noise reduction. He learns his own steady head fan and hum for 3 seconds at start up and sox noisered subtracts it from every clip, so voices from further away stand out
+- Voice on the robot: walking by voice. "Walk forward", "go back", "turn left / right", "turn around", "step left / right" and "come here" drive slow robot.move velocities for a few seconds, then robot.stop, only when he is standing. "Kick right" uses kick_right; "do a roll" is answered honestly, since this robot has no roulade skill; "shake" and "Lima" mishearings are understood
+- Voice on the robot: voice commands. "Sit down", "stand up", "rest", "stop", "look left" and the other directions, "nod", "shake your head", "quack", "kick", "peck" and "do a roll" move him through robotd's JSON-RPC socket, answered without the brain
 - Voice on the robot: his other name, Neema, wakes him too ("Neema", "Hey Neema", and నీమా in Telugu), and he knows it is his name
 - Voice on the robot: a diary. He writes every question said to him and every answer to ~/.duckomo/diary.jsonl on his body and reads the newest and the matching lines back before he answers, so he remembers across restarts. "Forget that" removes the last question and answer; "private mode" pauses the diary and "diary on" restarts it
 - Voice on the robot: "Doctor Mom", "Doc Moe" and other two word splits of his name (doctor, doc, duck or dock followed by a short "m" word) now wake him. The empty clip guard raised the detector threshold up to 3x and never let go, which made him hear only very close voices; it is now at most 1.5x and resets after 30 quiet seconds. The voice detector is also more sensitive (starts at 1.8x the room level after 60 ms, `EARS_MIN` 120), logs `quiet sound` when something was heard but too quiet to count, and waits 10 s for a question after "Yes?"
@@ -29,6 +32,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semant
 - Live status for https://duckomo.com: the hourly `live-status` workflow runs the seeded simulator through the UAT path (Bronze, contract checks, Spark Silver and Gold walk sessions) and `scripts/live_status.py` publishes `status.json` and `history.json` on the `live-status` branch with pipeline gates, data quality, clean frame telemetry and repository facts. Telemetry is labelled simulated until the real robot streams
 - `streaming/fabric_batch.py`: the Eventstream table adapter (payload as a struct or a JSON string) and the batch Silver and Gold steps, with Spark tests in the QA Spark job
 ### Changed
+- Voice on the robot: he speaks and moves together. The reply starts first and the body command runs about a second later (MOVE_DELAY), when his voice starts, instead of moving first and talking after
+- Voice on the robot: "stand up" and "sit down" read his real posture from one telemetry frame (policy sit, stand or walk; robot.mode stays walk while he sits), so they work after a restart and he says when he is already sitting or standing
+- Voice on the robot: an English clip with a command word (stand, sit, look, nod, shake...) is never taken over by a Telugu guess, and "the command stand up" works too
+- Voice on the robot: commands are heard more reliably. Command words are in the speech phrase list, common mishearings ("standard", "west", "it left") map to their command, Telugu that is only his name no longer beats a longer English phrase, and saying his name again after "Yes?" is dropped from the question
 - Voice on the robot: the log says when his mic stream stops and restarts, for example when another app takes the mic
 - Voice on the robot: "time now" uses his own clock instead of a web search; asked to sing, he makes up a tiny original song
 - Voice on the robot: "Gatamo" wakes him too; questions about what he did or remembers no longer force a web search; a short answer is never cut down to just its opener; a lone misheard word in the follow up window ("Home.") is ignored

@@ -24,6 +24,8 @@ environment (systemd EnvironmentFile=/opt/duckomo/voice/.env):
   MORE_SECONDS         if a question ends mid thought ("and", "um"), how long he waits for the rest (default 5)
   DIARY_PATH           his diary of what people ask him and what he says (default ~/.duckomo/diary.jsonl);
                        DIARY=0 turns it off. DIARY_RECENT and DIARY_MATCHES: lines he reads back (30 and 8)
+  VOICE_COMMANDS       1 (default) lets spoken commands move him (sit, stand, look, nod, kick...); 0 turns them off
+  NOISE_REDUCE, NOISE_AMOUNT, NOISE_SECONDS   learns his fan noise for 3 s at start up and subtracts it (1, 0.2, 3)
   REPHRASE_WORDS       questions this long or longer get summed up in one sentence before the answer (default 25)
   WEB_SEARCH           1 (default) lets the brain search the web for current answers; 0 turns it off
   DUCK_CITY, DUCK_REGION, DUCK_COUNTRY, DUCK_TIMEZONE   his home, for local answers (optional)
@@ -38,6 +40,7 @@ import os
 import queue
 import random
 import re
+import select
 import socket
 import subprocess
 import sys
@@ -106,7 +109,10 @@ PERSONA = "\n".join(
         "diary; if it is not there, say you do not remember. You do not know who is talking unless they tell you.",
         "- You cannot read your live sensors yet. If asked for live numbers, say you cannot check them "
         "yet and offer the last known facts.",
-        "- If asked to walk or move, say movement by voice is coming soon.",
+        "- You can do these moves when someone says them: sit down, stand up, rest, stop, look left, right, up, "
+        "down or at me, nod, shake your head, quack, kick (left or right), peck, walk forward or back, turn left "
+        "or right, turn around, step left or right and come here. If asked what you can do, name a few. You cannot "
+        "roll yet.",
         "- If asked to sing, happily sing a tiny song you make up on the spot: two to four short rhyming lines "
         "about being a duck, data or the person, with a quack or two. Only your own new words, never lines "
         "from a real song, even if asked for one; then offer to make up another.",
@@ -161,11 +167,11 @@ def log(*parts):
 
 
 # "Duckomo" written in Telugu script by the te-IN recogniser (డకోమో, డక్కోమో, డుకోమో, హే డకోమో).
-TELUGU_WAKE = re.compile(r"^\s*(?:హే|హాయ్|హలో)?[\s,]*(డ\S{0,5}మో|డక్|నీమా|నిమా)[\s,.!?]*")
+TELUGU_WAKE = re.compile(r"^\s*(?:హే|హాయ్|హలో)?[\s,]*(డ\S{0,5}మో|డక్|నీమా|నిమా|మీమా)[\s,.!?]*")
 
 
 # His other name. Spelled the ways speech to text writes it.
-NEEMA = {"neema", "nima", "nema", "neemah", "neima", "neeema"}
+NEEMA = {"neema", "nima", "nema", "neemah", "neima", "neeema", "lima", "meema"}
 
 
 def split_wake(text):
@@ -232,6 +238,33 @@ def to_wav(pcm):
     return buf.getvalue()
 
 
+NOISE_PROFILE = "/tmp/duckomo_noise.prof"
+
+
+def learn_noise():
+    """Record a few quiet seconds of his own fan and hum, so sox noisered can take them out of every clip.
+
+    The head fan is a steady noise, which is exactly what noise reduction removes well, so quieter
+    and further voices stand out. NOISE_REDUCE=0 turns it off.
+    """
+    if os.path.exists(NOISE_PROFILE):
+        os.remove(NOISE_PROFILE)
+    if os.getenv("NOISE_REDUCE", "1") != "1":
+        return
+    wav = "/tmp/duckomo_noise.wav"
+    seconds = os.getenv("NOISE_SECONDS", "3")
+    record = ["arecord", "-q", "-D", DEVICE, "-f", "S16_LE", "-r", str(RATE), "-c", "1", "-d", seconds, wav]
+    try:
+        if subprocess.run(record, stderr=subprocess.DEVNULL, timeout=15).returncode == 0:
+            subprocess.run(["sox", "-q", wav, "-n", "noiseprof", NOISE_PROFILE], stderr=subprocess.DEVNULL, timeout=15)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        log("noise not learned:", e)
+    finally:
+        if os.path.exists(wav):
+            os.remove(wav)
+    log("noise profile learned" if os.path.exists(NOISE_PROFILE) else "noise profile not learned")
+
+
 class Ears:
     """Reads his microphone and returns one spoken phrase at a time.
 
@@ -257,6 +290,8 @@ class Ears:
             # Take out the motor hum (steady tones near 500 and 1600 Hz) and low rumble, so a voice
             # from further away still stands out. HUM_FILTER= (empty) turns it off.
             hum = os.getenv("HUM_FILTER", "highpass 150 bandreject 510 60h bandreject 1600 120h").split()
+            if os.path.exists(NOISE_PROFILE):  # subtract the fan noise he learned at start up
+                hum += ["noisered", NOISE_PROFILE, os.getenv("NOISE_AMOUNT", "0.2")]
             if hum:
                 raw = ["-t", "raw", "-r", str(RATE), "-e", "signed", "-b", "16", "-c", "1"]
                 self.proc = subprocess.Popen(
@@ -346,7 +381,29 @@ def transcribe_one(pcm, locale):
     definition = {"locales": [locale]}
     if locale.startswith("en"):
         definition["phraseList"] = {
-            "phrases": ["Duckomo", "Hey Duckomo", "Neema", "Hey Neema", "Quack quack", "dollar", "dollars", "cents"]
+            "phrases": [
+                "Duckomo",
+                "Hey Duckomo",
+                "Neema",
+                "Hey Neema",
+                "Quack quack",
+                "stand up",
+                "sit down",
+                "look left",
+                "look right",
+                "look up",
+                "look down",
+                "look at me",
+                "shake your head",
+                "nod",
+                "rest",
+                "kick",
+                "peck",
+                "do a roll",
+                "dollar",
+                "dollars",
+                "cents",
+            ]
         }
     boundary = f"duckomo{int(time.time() * 1000)}{locale}"
     body = b"".join(
@@ -399,12 +456,25 @@ def transcribe(pcm):
             continue
         if locale.startswith("te") and not re.search("[\u0c00-\u0c7f]", text):
             continue
+        # An English body command ("Neema, shake your head") beats a Telugu guess at it ("మీమా, శేఖ్").
+        english = next((v[0] for k, v in heard.items() if k.startswith("en")), "")
+        if locale.startswith("te") and COMMAND_WORD.search(english):
+            continue
+        # Telugu that is only his name ("నీమా.") loses to English that says more ("Neema stand up").
+        wake = TELUGU_WAKE.match(text)
+        if locale.startswith("te") and wake and not text[wake.end() :].strip(" .,!?"):
+            english = next((v[0] for k, v in heard.items() if k.startswith("en")), "")
+            if len(english.split()) > 1:
+                continue
         if score > best_score:
             best, best_score = text, score
     if len(heard) > 1:
         log("languages:", ", ".join(f"{k} {v[1]:.2f} {v[0]!r}" for k, v in heard.items()))
     return best
 
+
+# Words that make an English clip a body command, so Telugu never wins it.
+COMMAND_WORD = re.compile(r"\b(stand|sit|look|nod|shake|rest|stop|kick|peck|roll|quack|freeze)\b", re.IGNORECASE)
 
 WEB = {"on": os.getenv("WEB_SEARCH", "1") == "1"}
 
@@ -661,6 +731,298 @@ DIARY = Diary()
 FORGET = re.compile(r"\b(forget (that|it|this|what i (just )?said)|delete that)\b", re.IGNORECASE)
 PRIVATE_ON = re.compile(r"\b(private mode|go private|stop (your|the) diary|don't (write|remember) (this|that))\b", re.I)
 PRIVATE_OFF = re.compile(r"\b(diary on|end private mode|stop private mode|you can remember again)\b", re.IGNORECASE)
+
+
+class RobotError(Exception):
+    """robotd refused or could not be reached; the message says why."""
+
+
+ROBOT_IDS = iter(range(1, 1 << 30))
+
+
+def robot_call(method, params=None, timeout=5.0):
+    """One JSON-RPC 2.0 request to robotd on /run/robotd.sock; returns its result."""
+    ask = {"jsonrpc": "2.0", "id": next(ROBOT_IDS), "method": method}
+    if params is not None:
+        ask["params"] = params
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(timeout)
+            sock.connect("/run/robotd.sock")
+            sock.sendall((json.dumps(ask) + "\n").encode())
+            buffer = b""
+            while True:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    raise RobotError("robotd closed the connection")
+                buffer += chunk
+                while b"\n" in buffer:
+                    line, buffer = buffer.split(b"\n", 1)
+                    try:
+                        answer = json.loads(line)
+                    except ValueError:
+                        continue
+                    if answer.get("id") != ask["id"]:
+                        continue  # a notification or someone else's reply
+                    if answer.get("error"):
+                        raise RobotError(answer["error"].get("message", "refused"))
+                    result = answer.get("result")
+                    if isinstance(result, dict) and result.get("accepted") is False:
+                        raise RobotError(result.get("reason") or "refused")
+                    return result
+    except OSError as e:
+        raise RobotError(str(e)) from e
+
+
+def look(x, y, z):
+    return robot_call("robot.look", {"x": x, "y": y, "z": z, "neck_pitch": 0.0})
+
+
+GAZE = {  # trunk frame, metres: forward, left, up
+    "ahead": (1.0, 0.0, 0.0),
+    "straight": (1.0, 0.0, 0.0),
+    "forward": (1.0, 0.0, 0.0),
+    "left": (1.0, 0.8, 0.0),
+    "right": (1.0, -0.8, 0.0),
+    "up": (1.0, 0.0, 0.6),
+    "down": (0.6, 0.0, -0.4),
+    "at me": (1.0, 0.0, 0.3),
+}
+
+
+def gesture(points, pause=0.35):
+    for point in points:
+        look(*GAZE[point])
+        time.sleep(pause)
+    look(*GAZE["ahead"])
+
+
+ROBOTCTL = os.getenv("ROBOTCTL", "/home/wonderduck/wonderduck/target/release/robotctl")
+
+
+def find_key(value, key):
+    """The first value of key anywhere in nested JSON."""
+    if isinstance(value, dict):
+        if key in value:
+            return value[key]
+        value = list(value.values())
+    if isinstance(value, list):
+        for item in value:
+            found = find_key(item, key)
+            if found is not None:
+                return found
+    return None
+
+
+STATE_METHOD = {"on": True}  # older robotd has no robot.state; then telemetry only
+
+
+def posture():
+    """What his body is doing right now: ("sit" | "stand" | "walk" | ..., limp). (None, False) if unreadable.
+
+    robot.mode stays "walk" while he sits, so the policy field is the truth. robot.state is asked
+    first; one telemetry frame from robotctl monitor is the fallback.
+    """
+    try:
+        if not STATE_METHOD["on"]:
+            raise RobotError("robot.state not on this robot")
+        state = robot_call("robot.state", timeout=2.0)
+        policy = find_key(state, "policy")
+        if isinstance(policy, str):
+            return policy, bool(find_key(state, "limp"))
+        log("posture: robot.state has no policy; keys:", list(state)[:15] if isinstance(state, dict) else type(state))
+    except RobotError as e:
+        if STATE_METHOD["on"]:
+            log("posture: robot.state failed, using telemetry from now on:", e)
+        STATE_METHOD["on"] = False
+    try:
+        proc = subprocess.Popen([ROBOTCTL, "monitor", "--json"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            ready = select.select([proc.stdout], [], [], 5.0)[0]
+            line = proc.stdout.readline() if ready else b""
+        finally:
+            proc.kill()
+            _, err = proc.communicate()
+        if not line.strip():
+            log("posture: monitor gave nothing:", err.decode("utf-8", "replace").strip()[:200])
+            return None, False
+        frame = json.loads(line)
+        policy = find_key(frame, "policy")  # nested in the frame, not at the top
+        if not isinstance(policy, str):
+            log("posture: frame has no policy; keys:", list(frame)[:15] if isinstance(frame, dict) else type(frame))
+            return None, False
+        return policy, bool(find_key(frame, "limp"))
+    except (OSError, ValueError) as e:
+        log("posture: monitor failed:", e)
+        return None, False
+
+
+POLITE = r"^(?:(?:please|can you|could you|will you|would you|now|okay|ok|and|the|command|hey|neema|duckomo)\s+)*"
+END = r"(?:\s+(?:please|now|for me))*[\s.!?]*$"
+
+
+def move(text, todo):
+    """Plan a spoken body command: put its actions in todo and return what he says, or None if it was not one.
+
+    The actions run while he speaks, so he says "Sitting down!" as he sits, not after.
+    """
+    said = re.sub(r"[,]", " ", text.lower()).strip()
+
+    def is_(pattern):
+        return re.match(POLITE + "(?:" + pattern + ")" + END, said)
+
+    if is_(r"stop|freeze|stay|halt|stop moving"):
+        todo.append(lambda: robot_call("robot.stop"))
+        return "[friendly] Stopping!"
+    if is_(r"stand up|stand|get up|up up|standard|stand-up|stand op"):
+        policy, limp = posture()
+        log("posture:", policy, "limp" if limp else "")
+        if policy == "sit" and not limp:
+            todo.append(lambda: robot_call("robot.do", {"skill": "sit_toggle"}))
+        elif policy in ("stand", "walk") and not limp:
+            return "[cheerful] I am already standing!"
+        else:  # resting, limp or unknown: power up and let the policy bring him up
+            todo.append(lambda: robot_call("robot.enable", {"on": True}))
+        return "[excited] Standing up!"
+    if is_(r"sit down|sit|take a seat|have a seat"):
+        policy, limp = posture()
+        log("posture:", policy, "limp" if limp else "")
+        if policy == "sit" and not limp:
+            return "[cheerful] I am already sitting!"
+        todo.append(lambda: robot_call("robot.do", {"skill": "sit_toggle"}))
+        return "[cheerful] Sitting down!"
+    if is_(r"rest|take a rest|lie down|go to sleep|sleep|nap|take a nap|west|best"):
+        todo.append(lambda: robot_call("robot.rest", timeout=15.0))
+        return "[whispering] Okay, resting now."
+    where = is_(r"(?:look|luke|it|look to the) (left|right|up|down|straight|ahead|forward|at me)(?: side)?")
+    if where:
+        todo.append(lambda: look(*GAZE[where.group(1)]))
+        return "[friendly] Looking " + where.group(1).replace("at me", "at you") + "!"
+    if is_(r"nod|nod your head|say yes|yes yes"):
+        todo.append(lambda: gesture(["up", "down", "up", "down"]))
+        return "[cheerful] Yes yes!"
+    if is_(r"shake your head|say no|no no|shake head|shake|shake it|sheikh|sheth|shaykh"):
+        todo.append(lambda: gesture(["left", "right", "left", "right"]))
+        return "[friendly] Nope!"
+    if is_(r"quack|quack for me|make a sound|honk"):
+        todo.append(lambda: robot_call("robot.sound", {"tag": "chirp"}))
+        return ""  # the quack is the answer
+    side = is_(r"kick|kick the ball|kick it|give it a kick|kick (left|right)(?: foot)?|(left|right) kick")
+    if side:
+        foot = side.group(1) or side.group(2) or "left"
+        todo.append(lambda: robot_call("robot.do", {"skill": "kick_" + foot}, timeout=10.0))
+        return "[excited] Kick!"
+    if is_(r"peck|pick it up|pick up|grab it|pick that up"):
+        todo.append(lambda: robot_call("robot.do", {"skill": "ground_pick"}, timeout=10.0))
+        return "[cheerful] Peck peck!"
+    if is_(r"do a roll|roll|roll over|do a roulade"):
+        return "[hopeful] I have not learned to roll yet. Want to see a kick instead?"
+    walk = is_(
+        r"(walk|go|move|come) (forward|ahead|straight|back|backward|backwards)"
+        r"|(turn|spin) (left|right|around)|(step|walk|move) (left|right)|come here"
+    )
+    if walk:
+        return walk_by_voice(walk.group(0), todo)
+    return None
+
+
+WALK = {  # what each phrase drives: forward m/s, left m/s, turn rad/s (left positive), seconds
+    "forward": (0.12, 0.0, 0.0, 2.5),
+    "back": (-0.08, 0.0, 0.0, 2.0),
+    "turn left": (0.0, 0.0, 0.6, 2.0),
+    "turn right": (0.0, 0.0, -0.6, 2.0),
+    "turn around": (0.0, 0.0, 0.8, 4.0),
+    "step left": (0.0, 0.08, 0.0, 2.0),
+    "step right": (0.0, -0.08, 0.0, 2.0),
+    "come here": (0.12, 0.0, 0.0, 3.5),
+}
+
+
+def walk_by_voice(phrase, todo):
+    """Drive robot.move for a few seconds, then stop. Speeds stay slow (WALK_SCALE scales them)."""
+    words = phrase.split()
+    if phrase == "come here":
+        kind = "come here"
+    elif words[0] in ("turn", "spin"):
+        kind = "turn " + words[-1]
+    elif words[-1] in ("left", "right"):
+        kind = "step " + words[-1]
+    elif words[-1].startswith("back"):
+        kind = "back"
+    else:
+        kind = "forward"
+    policy, limp = posture()
+    log("posture:", policy, "limp" if limp else "")
+    if limp or policy not in ("stand", "walk"):
+        return "[friendly] I need to be standing first. Say stand up!"
+    vx, vy, vyaw, seconds = WALK[kind]
+    scale = float(os.getenv("WALK_SCALE", "1.0"))
+    seconds = min(seconds, float(os.getenv("WALK_MAX_SECONDS", "5")))
+    twist = {"vx": vx * scale, "vy": vy * scale, "vyaw": vyaw * scale}
+
+    def drive():
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+                sock.connect("/run/robotd.sock")
+                message = (json.dumps({"jsonrpc": "2.0", "method": "robot.move", "params": twist}) + "\n").encode()
+                end = time.time() + seconds
+                while time.time() < end:  # continuous intent: keep sending, or he stops by himself
+                    sock.sendall(message)
+                    time.sleep(0.1)
+        except OSError as e:
+            raise RobotError(str(e)) from e
+        finally:
+            try:
+                robot_call("robot.stop")
+            except RobotError as e:
+                log("stop after walking failed:", e)
+        log("walked:", kind, twist, f"{seconds:.1f}s")
+
+    todo.append(drive)
+    return {
+        "forward": "[excited] Waddle waddle!",
+        "back": "[cheerful] Backing up!",
+        "come here": "[excited] Coming!",
+    }.get(kind, "[cheerful] Wheee!")
+
+
+def body_command(question):
+    """Spoken moves ("sit down", "look left"); True when the question was one.
+
+    He starts speaking first and the body moves about MOVE_DELAY seconds later, when the voice starts.
+    """
+    if os.getenv("VOICE_COMMANDS", "1") != "1":
+        return False
+    todo = []
+    try:
+        reply = move(question, todo)
+    except RobotError as e:  # a refusal while planning (rare)
+        log("move refused:", e)
+        speak("[sad] Hmm, my body says no to that right now.")
+        return True
+    if reply is None:
+        return False
+    log("move:", question)
+    voice = threading.Thread(target=speak, args=(reply,), daemon=True) if reply else None
+    if voice:
+        voice.start()
+        time.sleep(float(os.getenv("MOVE_DELAY", "1.0")))
+    refused = None
+    try:
+        for action in todo:
+            action()
+    except RobotError as e:
+        refused = e
+    if voice:
+        voice.join()
+    if refused:
+        log("move refused:", refused)
+        reason = str(refused).lower()
+        if "enable" in reason or "policy" in reason or "driving" in reason:
+            speak("[friendly] Oops, I need to be standing first. Say stand up!")
+        else:
+            speak("[sad] Hmm, my body says no to that right now.")
+    return True
 
 
 def diary_command(question, history):
@@ -926,6 +1288,7 @@ def main():
     for name in ("AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_API_KEY"):
         if not os.getenv(name):
             sys.exit(f"missing {name} in the environment")
+    learn_noise()  # before he listens or talks, while the room holds only his own fan
     ears, history, answered_at = Ears(), [], 0.0
     follow_up = float(os.getenv("FOLLOW_UP_SECONDS", "20"))
     log("listening for 'Duckomo'")
@@ -966,6 +1329,9 @@ def main():
                 ears.start()
                 pcm = ears.phrase(timeout=10)
                 question = transcribe(pcm) if pcm else ""
+                after = split_wake(question) if question else None
+                if after:  # "Neema, stand up" again after "Yes?": drop the name
+                    question = after
                 ears.stop()
                 if not question:
                     continue
@@ -973,6 +1339,9 @@ def main():
             question = hear_the_rest(ears, question)
             if is_long(question):
                 log("long question, he will sum it up first")
+            if body_command(question):
+                answered_at = time.time()
+                continue
             if diary_command(question, history):
                 answered_at = time.time()
                 continue
