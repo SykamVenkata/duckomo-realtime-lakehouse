@@ -39,6 +39,7 @@ import os
 import queue
 import random
 import re
+import select
 import socket
 import subprocess
 import sys
@@ -765,7 +766,27 @@ def gesture(points, pause=0.35):
     look(*GAZE["ahead"])
 
 
-BODY = {"sitting": False}
+ROBOTCTL = os.getenv("ROBOTCTL", "/home/wonderduck/wonderduck/target/release/robotctl")
+
+
+def posture():
+    """What his body is doing right now, from one telemetry frame: ("sit" | "stand" | "walk" | ..., limp).
+
+    robot.mode stays "walk" while he sits, so the frame's policy field is the truth. None if unreadable.
+    """
+    try:
+        proc = subprocess.Popen([ROBOTCTL, "monitor", "--json"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        try:
+            ready = select.select([proc.stdout], [], [], 3.0)[0]
+            line = proc.stdout.readline() if ready else b""
+        finally:
+            proc.kill()
+            proc.wait()
+        frame = json.loads(line)
+        return frame.get("policy"), bool(frame.get("limp"))
+    except (OSError, ValueError, AttributeError):
+        return None, False
+
 
 POLITE = r"^(?:(?:please|can you|could you|will you|would you|now|okay|ok|and|the|command|hey|neema|duckomo)\s+)*"
 END = r"(?:\s+(?:please|now|for me))*[\s.!?]*$"
@@ -782,20 +803,24 @@ def move(text):
         robot_call("robot.stop")
         return "[friendly] Stopping!"
     if is_(r"stand up|stand|get up|up up|standard|stand-up|stand op"):
-        if BODY["sitting"]:
+        policy, limp = posture()
+        log("posture:", policy, "limp" if limp else "")
+        if policy == "sit" and not limp:
             robot_call("robot.do", {"skill": "sit_toggle"})
-        else:
+        elif policy in ("stand", "walk") and not limp:
+            return "[cheerful] I am already standing!"
+        else:  # resting, limp or unknown: power up and let the policy bring him up
             robot_call("robot.enable", {"on": True})
-        BODY["sitting"] = False
         return "[excited] Standing up!"
     if is_(r"sit down|sit|take a seat|have a seat"):
-        if not BODY["sitting"]:
-            robot_call("robot.do", {"skill": "sit_toggle"})
-        BODY["sitting"] = True
+        policy, limp = posture()
+        log("posture:", policy, "limp" if limp else "")
+        if policy == "sit" and not limp:
+            return "[cheerful] I am already sitting!"
+        robot_call("robot.do", {"skill": "sit_toggle"})
         return "[cheerful] Sitting down!"
     if is_(r"rest|take a rest|lie down|go to sleep|sleep|nap|take a nap|west|best"):
         robot_call("robot.rest", timeout=15.0)
-        BODY["sitting"] = False
         return "[whispering] Okay, resting now."
     where = is_(r"(?:look|luke|it|look to the) (left|right|up|down|straight|ahead|forward|at me)(?: side)?")
     if where:

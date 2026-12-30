@@ -30,6 +30,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semant
 - Live status for https://duckomo.com: the hourly `live-status` workflow runs the seeded simulator through the UAT path (Bronze, contract checks, Spark Silver and Gold walk sessions) and `scripts/live_status.py` publishes `status.json` and `history.json` on the `live-status` branch with pipeline gates, data quality, clean frame telemetry and repository facts. Telemetry is labelled simulated until the real robot streams
 - `streaming/fabric_batch.py`: the Eventstream table adapter (payload as a struct or a JSON string) and the batch Silver and Gold steps, with Spark tests in the QA Spark job
 ### Changed
+- Voice on the robot: "stand up" and "sit down" read his real posture from one telemetry frame (policy sit, stand or walk; robot.mode stays walk while he sits), so they work after a restart and he says when he is already sitting or standing
 - Voice on the robot: an English clip with a command word (stand, sit, look, nod, shake...) is never taken over by a Telugu guess, and "the command stand up" works too
 - Voice on the robot: commands are heard more reliably. Command words are in the speech phrase list, common mishearings ("standard", "west", "it left") map to their command, Telugu that is only his name no longer beats a longer English phrase, and saying his name again after "Yes?" is dropped from the question
 - Voice on the robot: the log says when his mic stream stops and restarts, for example when another app takes the mic
