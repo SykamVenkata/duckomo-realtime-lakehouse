@@ -19,6 +19,10 @@ environment (systemd EnvironmentFile=/opt/duckomo/voice/.env):
   EARS_MIN             quietest sound level that can start a clip (default 120; lower hears further)
   VOICE_ENGINE         neural (default) or espeak
   FOLLOW_UP_SECONDS    how long after an answer a question needs no wake word (default 20)
+  END_SILENCE_MS       pause that ends a question (default 1500, so people can stop to think mid question)
+  QUESTION_SECONDS     longest single clip (default 30)
+  MORE_SECONDS         if a question ends mid thought ("and", "um"), how long he waits for the rest (default 5)
+  REPHRASE_WORDS       questions this long or longer get summed up in one sentence before the answer (default 25)
   WEB_SEARCH           1 (default) lets the brain search the web for current answers; 0 turns it off
   DUCK_CITY, DUCK_REGION, DUCK_COUNTRY, DUCK_TIMEZONE   his home, for local answers (optional)
   VOICE_SPEED, VOICE_PITCH, VOICE_EFFECT   espeak fallback voice
@@ -93,6 +97,9 @@ PERSONA = "\n".join(
         'sure about. Then say what you found in your own words, like "I looked it up!", never read links aloud. '
         "After a search, give only the single most interesting fact in one or two short sentences, under 30 "
         'words, and if there is more, end with "Want to hear more?".',
+        "- You only remember this conversation since you last woke up. You do not know who else talked to "
+        "you before, what they said or in which language, and you cannot tell voices apart. If asked, say so "
+        "honestly. Never invent past chats, people or memories. You do not know who is talking unless they tell you.",
         "- You cannot read your live sensors yet. If asked for live numbers, say you cannot check them "
         "yet and offer the last known facts.",
         "- If asked to walk or move, say movement by voice is coming soon.",
@@ -288,7 +295,8 @@ class Ears:
             voiced.append(frame)
             silent = silent + 1 if level < max(110.0, floor * 1.4) else 0
             seconds = len(voiced) * FRAME_MS / 1000
-            if silent * FRAME_MS >= 900 or seconds >= 12:
+            end_ms = int(os.getenv("END_SILENCE_MS", "1500"))
+            if silent * FRAME_MS >= end_ms or seconds >= float(os.getenv("QUESTION_SECONDS", "30")):
                 if seconds < 0.4:  # a lone "Duckomo" is short, so only drop clicks
                     voiced, silent, pre, streak = [], 0, [], 0
                     continue
@@ -407,6 +415,8 @@ CURRENT = re.compile(
 )
 
 
+ABOUT_HIM = re.compile(r"\b(talk|talked|talking|spoke|speak|chat|chatted|met|meet) (to|with)\b", re.IGNORECASE)
+
 CLOCK = re.compile(r"\b(what time|the time|what day|which day|the date|today's date|what date)\b", re.IGNORECASE)
 
 
@@ -415,6 +425,8 @@ def needs_search(history):
     last = next((m["content"] for m in reversed(history) if m.get("role") == "user"), "")
     if re.search(r"\bhear me\b", last, re.IGNORECASE):
         return False  # "can you hear me now" is about his ears, not the news
+    if ABOUT_HIM.search(last):
+        return False  # "did you talk to anyone today" is about him, not the news
     # "Yes" after "Want to hear more?" must look it up again, not make the rest up.
     said = [m["content"] for m in history if m.get("role") == "assistant"]
     if (
@@ -435,6 +447,12 @@ def think(history):
     last = next((m["content"] for m in reversed(history) if m.get("role") == "user"), "")
     if re.search("[\u0c00-\u0c7f]", last):
         instructions += "\nThe question is in Telugu: answer only in Telugu, written in Telugu script."
+    if is_long(last):
+        instructions += (
+            "\nThis question is long. Start your spoken answer, right after the feeling tag, with one short "
+            'sentence that sums up the whole question in your own words, like "So you want to know ...", '
+            "then answer it."
+        )
     if WEB["on"]:
         tool = {"type": "web_search"}
         if os.getenv("DUCK_CITY"):
@@ -481,9 +499,12 @@ def think(history):
     return clean_for_speech(result["choices"][0]["message"]["content"])
 
 
-def trim(answer):
-    """Keep spoken answers short: whole sentences up to about ANSWER_WORDS words, then offer more."""
-    limit = int(os.getenv("ANSWER_WORDS", "30"))
+def trim(answer, extra=0):
+    """Keep spoken answers short: whole sentences up to about ANSWER_WORDS words, then offer more.
+
+    extra leaves room for the one sentence that sums up a long question.
+    """
+    limit = int(os.getenv("ANSWER_WORDS", "30")) + extra
     sentences = split_sentences(answer)
     if len(answer.split()) <= limit or len(sentences) < 2:
         return answer
@@ -495,6 +516,41 @@ def trim(answer):
         words += len(sentence.split())
     short = " ".join(kept)
     return short if "hear more" in short.lower() else short + " Want to hear more?"
+
+
+# A question that ends on one of these words was cut off in the middle of a thought.
+UNFINISHED = {
+    "and", "but", "or", "so", "because", "the", "a", "an", "to", "of", "with", "if", "then", "um", "uh",
+    "like", "is", "are", "what", "about", "for", "in", "my", "your", "which", "that", "when", "how", "also",
+}  # fmt: skip
+
+
+def unfinished(text):
+    text = text.rstrip()
+    if text.endswith("?"):
+        return False  # "What?" is a whole question
+    words = re.findall(r"[a-z']+", text.lower())
+    return text.endswith(("...", ",", "-")) or bool(words and words[-1] in UNFINISHED)
+
+
+def hear_the_rest(ears, question):
+    """If someone stopped mid thought ("and...", "um"), keep listening and add what they say next."""
+    for _ in range(3):
+        if not unfinished(question):
+            break
+        log("waiting for the rest of:", question)
+        ears.start()
+        pcm = ears.phrase(timeout=float(os.getenv("MORE_SECONDS", "5")))
+        ears.stop()
+        more = transcribe(pcm) if pcm else ""
+        if not more:
+            break
+        question = question.rstrip(" .") + " " + more
+    return question
+
+
+def is_long(question):
+    return len(question.split()) >= int(os.getenv("REPHRASE_WORDS", "25"))
 
 
 def think_into(history, reply):
@@ -779,6 +835,9 @@ def main():
                 if not question:
                     continue
                 log("question:", question)
+            question = hear_the_rest(ears, question)
+            if is_long(question):
+                log("long question, he will sum it up first")
             history.append({"role": "user", "content": question})
             t1 = time.time()
             reply = {}
@@ -792,7 +851,8 @@ def main():
             brain.join()
             if "error" in reply:
                 raise reply["error"]
-            answer = trim(reply["answer"] or "[friendly] Hmm, I got a bit tangled up. Can you ask me again?")
+            fallback = "[friendly] Hmm, I got a bit tangled up. Can you ask me again?"
+            answer = trim(reply["answer"] or fallback, extra=20 if is_long(question) else 0)
             t_brain = time.time() - t1
             history.append({"role": "assistant", "content": answer})
             log("answer:", answer)
