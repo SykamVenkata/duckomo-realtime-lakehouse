@@ -110,6 +110,11 @@ his onboard mic -> voice detector -> Azure AI Speech (speech to text) -> wake wo
   hum) and every clip after that goes through `sox noisered` with that profile (`NOISE_REDUCE=0` turns it off,
   `NOISE_AMOUNT` 0.2 sets how hard, higher removes more but can blur words). Keep the room quiet for the first
   seconds after a restart.
+* **Phone page:** set `PHONE_PIN` (4 or more characters) in the .env and he serves a page on your home WiFi at
+  `http://<his WiFi address>:8090/?pin=<PHONE_PIN>` (`PHONE_PORT` changes the port). Type a question, or tap the mic
+  on the phone keyboard and speak, and he answers out loud from his own speaker. Buttons send the voice commands
+  (stand, sit, walk, turn, look, nod, kick). STOP goes to his body at once, even mid walk. Anyone on the same WiFi
+  who knows the PIN can use it, so pick one that is not easy to guess. It is off when `PHONE_PIN` is not set.
 * **Fallback:** if the neural voice is unreachable he answers with the espeak-ng voice instead.
 
 Install (laptop PowerShell, from the repo root):
