@@ -1,14 +1,5 @@
 [
  {
-  "t": "2026-12-18T21:08:38Z",
-  "ok": true,
-  "frames": 36000,
-  "fps": 1622,
-  "pass": 96.95,
-  "flagged": 1108,
-  "url": "https://github.com/SykamVenkata/duckomo-realtime-lakehouse/actions/runs/50388617540"
- },
- {
   "t": "2026-12-19T00:27:50Z",
   "ok": true,
   "frames": 36000,
@@ -430,5 +421,14 @@
   "pass": 97.03,
   "flagged": 1080,
   "url": "https://github.com/SykamVenkata/duckomo-realtime-lakehouse/actions/runs/52646852397"
+ },
+ {
+  "t": "2026-12-30T07:53:03Z",
+  "ok": true,
+  "frames": 36000,
+  "fps": 1572,
+  "pass": 97.01,
+  "flagged": 1088,
+  "url": "https://github.com/SykamVenkata/duckomo-realtime-lakehouse/actions/runs/52706583171"
  }
 ]
