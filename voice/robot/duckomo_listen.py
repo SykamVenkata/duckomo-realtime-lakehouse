@@ -783,6 +783,9 @@ def find_key(value, key):
     return None
 
 
+STATE_METHOD = {"on": True}  # older robotd has no robot.state; then telemetry only
+
+
 def posture():
     """What his body is doing right now: ("sit" | "stand" | "walk" | ..., limp). (None, False) if unreadable.
 
@@ -790,13 +793,17 @@ def posture():
     first; one telemetry frame from robotctl monitor is the fallback.
     """
     try:
+        if not STATE_METHOD["on"]:
+            raise RobotError("robot.state not on this robot")
         state = robot_call("robot.state", timeout=2.0)
         policy = find_key(state, "policy")
         if isinstance(policy, str):
             return policy, bool(find_key(state, "limp"))
         log("posture: robot.state has no policy; keys:", list(state)[:15] if isinstance(state, dict) else type(state))
     except RobotError as e:
-        log("posture: robot.state failed:", e)
+        if STATE_METHOD["on"]:
+            log("posture: robot.state failed, using telemetry from now on:", e)
+        STATE_METHOD["on"] = False
     try:
         proc = subprocess.Popen([ROBOTCTL, "monitor", "--json"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
