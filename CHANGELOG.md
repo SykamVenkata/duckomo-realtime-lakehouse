@@ -30,6 +30,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semant
 - Live status for https://duckomo.com: the hourly `live-status` workflow runs the seeded simulator through the UAT path (Bronze, contract checks, Spark Silver and Gold walk sessions) and `scripts/live_status.py` publishes `status.json` and `history.json` on the `live-status` branch with pipeline gates, data quality, clean frame telemetry and repository facts. Telemetry is labelled simulated until the real robot streams
 - `streaming/fabric_batch.py`: the Eventstream table adapter (payload as a struct or a JSON string) and the batch Silver and Gold steps, with Spark tests in the QA Spark job
 ### Changed
+- Voice on the robot: commands are heard more reliably. Command words are in the speech phrase list, common mishearings ("standard", "west", "it left") map to their command, Telugu that is only his name no longer beats a longer English phrase, and saying his name again after "Yes?" is dropped from the question
 - Voice on the robot: the log says when his mic stream stops and restarts, for example when another app takes the mic
 - Voice on the robot: "time now" uses his own clock instead of a web search; asked to sing, he makes up a tiny original song
 - Voice on the robot: "Gatamo" wakes him too; questions about what he did or remembers no longer force a web search; a short answer is never cut down to just its opener; a lone misheard word in the follow up window ("Home.") is ignored

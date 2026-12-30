@@ -349,7 +349,29 @@ def transcribe_one(pcm, locale):
     definition = {"locales": [locale]}
     if locale.startswith("en"):
         definition["phraseList"] = {
-            "phrases": ["Duckomo", "Hey Duckomo", "Neema", "Hey Neema", "Quack quack", "dollar", "dollars", "cents"]
+            "phrases": [
+                "Duckomo",
+                "Hey Duckomo",
+                "Neema",
+                "Hey Neema",
+                "Quack quack",
+                "stand up",
+                "sit down",
+                "look left",
+                "look right",
+                "look up",
+                "look down",
+                "look at me",
+                "shake your head",
+                "nod",
+                "rest",
+                "kick",
+                "peck",
+                "do a roll",
+                "dollar",
+                "dollars",
+                "cents",
+            ]
         }
     boundary = f"duckomo{int(time.time() * 1000)}{locale}"
     body = b"".join(
@@ -402,6 +424,12 @@ def transcribe(pcm):
             continue
         if locale.startswith("te") and not re.search("[\u0c00-\u0c7f]", text):
             continue
+        # Telugu that is only his name ("నీమా.") loses to English that says more ("Neema stand up").
+        wake = TELUGU_WAKE.match(text)
+        if locale.startswith("te") and wake and not text[wake.end() :].strip(" .,!?"):
+            english = next((v[0] for k, v in heard.items() if k.startswith("en")), "")
+            if len(english.split()) > 1:
+                continue
         if score > best_score:
             best, best_score = text, score
     if len(heard) > 1:
@@ -746,7 +774,7 @@ def move(text):
     if is_(r"stop|freeze|stay|halt|stop moving"):
         robot_call("robot.stop")
         return "[friendly] Stopping!"
-    if is_(r"stand up|stand|get up|up up"):
+    if is_(r"stand up|stand|get up|up up|standard|stand-up|stand op"):
         if BODY["sitting"]:
             robot_call("robot.do", {"skill": "sit_toggle"})
         else:
@@ -758,11 +786,11 @@ def move(text):
             robot_call("robot.do", {"skill": "sit_toggle"})
         BODY["sitting"] = True
         return "[cheerful] Sitting down!"
-    if is_(r"rest|take a rest|lie down|go to sleep|sleep|nap|take a nap"):
+    if is_(r"rest|take a rest|lie down|go to sleep|sleep|nap|take a nap|west|best"):
         robot_call("robot.rest", timeout=15.0)
         BODY["sitting"] = False
         return "[whispering] Okay, resting now."
-    where = is_(r"look (left|right|up|down|straight|ahead|forward|at me)(?: side)?")
+    where = is_(r"(?:look|luke|it|look to the) (left|right|up|down|straight|ahead|forward|at me)(?: side)?")
     if where:
         look(*GAZE[where.group(1)])
         return "[friendly] Looking " + where.group(1).replace("at me", "at you") + "!"
@@ -1112,6 +1140,9 @@ def main():
                 ears.start()
                 pcm = ears.phrase(timeout=10)
                 question = transcribe(pcm) if pcm else ""
+                after = split_wake(question) if question else None
+                if after:  # "Neema, stand up" again after "Yes?": drop the name
+                    question = after
                 ears.stop()
                 if not question:
                     continue
