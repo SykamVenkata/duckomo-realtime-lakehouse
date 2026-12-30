@@ -831,56 +831,59 @@ POLITE = r"^(?:(?:please|can you|could you|will you|would you|now|okay|ok|and|th
 END = r"(?:\s+(?:please|now|for me))*[\s.!?]*$"
 
 
-def move(text):
-    """Run a spoken body command; returns what he says back, or None if it was not one."""
+def move(text, todo):
+    """Plan a spoken body command: put its actions in todo and return what he says, or None if it was not one.
+
+    The actions run while he speaks, so he says "Sitting down!" as he sits, not after.
+    """
     said = re.sub(r"[,]", " ", text.lower()).strip()
 
     def is_(pattern):
         return re.match(POLITE + "(?:" + pattern + ")" + END, said)
 
     if is_(r"stop|freeze|stay|halt|stop moving"):
-        robot_call("robot.stop")
+        todo.append(lambda: robot_call("robot.stop"))
         return "[friendly] Stopping!"
     if is_(r"stand up|stand|get up|up up|standard|stand-up|stand op"):
         policy, limp = posture()
         log("posture:", policy, "limp" if limp else "")
         if policy == "sit" and not limp:
-            robot_call("robot.do", {"skill": "sit_toggle"})
+            todo.append(lambda: robot_call("robot.do", {"skill": "sit_toggle"}))
         elif policy in ("stand", "walk") and not limp:
             return "[cheerful] I am already standing!"
         else:  # resting, limp or unknown: power up and let the policy bring him up
-            robot_call("robot.enable", {"on": True})
+            todo.append(lambda: robot_call("robot.enable", {"on": True}))
         return "[excited] Standing up!"
     if is_(r"sit down|sit|take a seat|have a seat"):
         policy, limp = posture()
         log("posture:", policy, "limp" if limp else "")
         if policy == "sit" and not limp:
             return "[cheerful] I am already sitting!"
-        robot_call("robot.do", {"skill": "sit_toggle"})
+        todo.append(lambda: robot_call("robot.do", {"skill": "sit_toggle"}))
         return "[cheerful] Sitting down!"
     if is_(r"rest|take a rest|lie down|go to sleep|sleep|nap|take a nap|west|best"):
-        robot_call("robot.rest", timeout=15.0)
+        todo.append(lambda: robot_call("robot.rest", timeout=15.0))
         return "[whispering] Okay, resting now."
     where = is_(r"(?:look|luke|it|look to the) (left|right|up|down|straight|ahead|forward|at me)(?: side)?")
     if where:
-        look(*GAZE[where.group(1)])
+        todo.append(lambda: look(*GAZE[where.group(1)]))
         return "[friendly] Looking " + where.group(1).replace("at me", "at you") + "!"
     if is_(r"nod|nod your head|say yes|yes yes"):
-        gesture(["up", "down", "up", "down"])
+        todo.append(lambda: gesture(["up", "down", "up", "down"]))
         return "[cheerful] Yes yes!"
     if is_(r"shake your head|say no|no no|shake head|shake|shake it|sheikh|sheth|shaykh"):
-        gesture(["left", "right", "left", "right"])
+        todo.append(lambda: gesture(["left", "right", "left", "right"]))
         return "[friendly] Nope!"
     if is_(r"quack|quack for me|make a sound|honk"):
-        robot_call("robot.sound", {"tag": "chirp"})
+        todo.append(lambda: robot_call("robot.sound", {"tag": "chirp"}))
         return ""  # the quack is the answer
     side = is_(r"kick|kick the ball|kick it|give it a kick|kick (left|right)(?: foot)?|(left|right) kick")
     if side:
         foot = side.group(1) or side.group(2) or "left"
-        robot_call("robot.do", {"skill": "kick_" + foot}, timeout=10.0)
+        todo.append(lambda: robot_call("robot.do", {"skill": "kick_" + foot}, timeout=10.0))
         return "[excited] Kick!"
     if is_(r"peck|pick it up|pick up|grab it|pick that up"):
-        robot_call("robot.do", {"skill": "ground_pick"}, timeout=10.0)
+        todo.append(lambda: robot_call("robot.do", {"skill": "ground_pick"}, timeout=10.0))
         return "[cheerful] Peck peck!"
     if is_(r"do a roll|roll|roll over|do a roulade"):
         return "[hopeful] I have not learned to roll yet. Want to see a kick instead?"
@@ -889,7 +892,7 @@ def move(text):
         r"|(turn|spin) (left|right|around)|(step|walk|move) (left|right)|come here"
     )
     if walk:
-        return walk_by_voice(walk.group(0))
+        return walk_by_voice(walk.group(0), todo)
     return None
 
 
@@ -905,7 +908,7 @@ WALK = {  # what each phrase drives: forward m/s, left m/s, turn rad/s (left pos
 }
 
 
-def walk_by_voice(phrase):
+def walk_by_voice(phrase, todo):
     """Drive robot.move for a few seconds, then stop. Speeds stay slow (WALK_SCALE scales them)."""
     words = phrase.split()
     if phrase == "come here":
@@ -926,22 +929,26 @@ def walk_by_voice(phrase):
     scale = float(os.getenv("WALK_SCALE", "1.0"))
     seconds = min(seconds, float(os.getenv("WALK_MAX_SECONDS", "5")))
     twist = {"vx": vx * scale, "vy": vy * scale, "vyaw": vyaw * scale}
-    try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-            sock.connect("/run/robotd.sock")
-            message = (json.dumps({"jsonrpc": "2.0", "method": "robot.move", "params": twist}) + "\n").encode()
-            end = time.time() + seconds
-            while time.time() < end:  # continuous intent: keep sending, or he stops by himself
-                sock.sendall(message)
-                time.sleep(0.1)
-    except OSError as e:
-        raise RobotError(str(e)) from e
-    finally:
+
+    def drive():
         try:
-            robot_call("robot.stop")
-        except RobotError as e:
-            log("stop after walking failed:", e)
-    log("walked:", kind, twist, f"{seconds:.1f}s")
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+                sock.connect("/run/robotd.sock")
+                message = (json.dumps({"jsonrpc": "2.0", "method": "robot.move", "params": twist}) + "\n").encode()
+                end = time.time() + seconds
+                while time.time() < end:  # continuous intent: keep sending, or he stops by himself
+                    sock.sendall(message)
+                    time.sleep(0.1)
+        except OSError as e:
+            raise RobotError(str(e)) from e
+        finally:
+            try:
+                robot_call("robot.stop")
+            except RobotError as e:
+                log("stop after walking failed:", e)
+        log("walked:", kind, twist, f"{seconds:.1f}s")
+
+    todo.append(drive)
     return {
         "forward": "[excited] Waddle waddle!",
         "back": "[cheerful] Backing up!",
@@ -950,24 +957,41 @@ def walk_by_voice(phrase):
 
 
 def body_command(question):
-    """Spoken moves ("sit down", "look left"); True when the question was one."""
+    """Spoken moves ("sit down", "look left"); True when the question was one.
+
+    He starts speaking first and the body moves about MOVE_DELAY seconds later, when the voice starts.
+    """
     if os.getenv("VOICE_COMMANDS", "1") != "1":
         return False
+    todo = []
     try:
-        reply = move(question)
-    except RobotError as e:
+        reply = move(question, todo)
+    except RobotError as e:  # a refusal while planning (rare)
         log("move refused:", e)
-        reason = str(e).lower()
-        if "enable" in reason or "policy" in reason or "driving" in reason:
-            speak("[friendly] I need to be standing first. Say stand up!")
-        else:
-            speak("[sad] Hmm, my body says no to that right now.")
+        speak("[sad] Hmm, my body says no to that right now.")
         return True
     if reply is None:
         return False
     log("move:", question)
-    if reply:
-        speak(reply)
+    voice = threading.Thread(target=speak, args=(reply,), daemon=True) if reply else None
+    if voice:
+        voice.start()
+        time.sleep(float(os.getenv("MOVE_DELAY", "1.0")))
+    refused = None
+    try:
+        for action in todo:
+            action()
+    except RobotError as e:
+        refused = e
+    if voice:
+        voice.join()
+    if refused:
+        log("move refused:", refused)
+        reason = str(refused).lower()
+        if "enable" in reason or "policy" in reason or "driving" in reason:
+            speak("[friendly] Oops, I need to be standing first. Say stand up!")
+        else:
+            speak("[sad] Hmm, my body says no to that right now.")
     return True
 
 
