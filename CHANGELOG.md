@@ -28,6 +28,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semant
 - Live status for https://duckomo.com: the hourly `live-status` workflow runs the seeded simulator through the UAT path (Bronze, contract checks, Spark Silver and Gold walk sessions) and `scripts/live_status.py` publishes `status.json` and `history.json` on the `live-status` branch with pipeline gates, data quality, clean frame telemetry and repository facts. Telemetry is labelled simulated until the real robot streams
 - `streaming/fabric_batch.py`: the Eventstream table adapter (payload as a struct or a JSON string) and the batch Silver and Gold steps, with Spark tests in the QA Spark job
 ### Changed
+- Voice on the robot: "time now" uses his own clock instead of a web search; asked to sing, he makes up a tiny original song
 - Voice on the robot: "Gatamo" wakes him too; questions about what he did or remembers no longer force a web search; a short answer is never cut down to just its opener; a lone misheard word in the follow up window ("Home.") is ignored
 - Voice on the robot: he no longer makes up past chats. He says he only remembers this conversation and cannot tell voices apart; questions about who he talked to no longer trigger a web search; a short question like "What?" no longer waits for more
 - Voice on the robot: he lets people finish. A question ends after a 1.5 second pause instead of 0.9 and can last 30 seconds instead of 12; a question cut off mid thought ("and", "um") waits for the rest; long questions are summed up in one sentence before the answer

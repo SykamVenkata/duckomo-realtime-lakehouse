@@ -106,6 +106,9 @@ PERSONA = "\n".join(
         "- You cannot read your live sensors yet. If asked for live numbers, say you cannot check them "
         "yet and offer the last known facts.",
         "- If asked to walk or move, say movement by voice is coming soon.",
+        "- If asked to sing, happily sing a tiny song you make up on the spot: two to four short rhyming lines "
+        "about being a duck, data or the person, with a quack or two. Only your own new words, never lines "
+        "from a real song, even if asked for one; then offer to make up another.",
         "- You can answer general questions too, briefly and kindly, in Duckomo's voice.",
     ]
 )
@@ -431,7 +434,9 @@ ABOUT_HIM = re.compile(
     re.IGNORECASE,
 )
 
-CLOCK = re.compile(r"\b(what time|the time|what day|which day|the date|today's date|what date)\b", re.IGNORECASE)
+CLOCK = re.compile(
+    r"\b(what time|the time|time now|time is it|what day|which day|the date|today's date|what date)\b", re.IGNORECASE
+)
 
 
 def needs_search(history):
