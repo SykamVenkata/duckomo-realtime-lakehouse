@@ -769,22 +769,49 @@ def gesture(points, pause=0.35):
 ROBOTCTL = os.getenv("ROBOTCTL", "/home/wonderduck/wonderduck/target/release/robotctl")
 
 
-def posture():
-    """What his body is doing right now, from one telemetry frame: ("sit" | "stand" | "walk" | ..., limp).
+def find_key(value, key):
+    """The first value of key anywhere in nested JSON."""
+    if isinstance(value, dict):
+        if key in value:
+            return value[key]
+        value = list(value.values())
+    if isinstance(value, list):
+        for item in value:
+            found = find_key(item, key)
+            if found is not None:
+                return found
+    return None
 
-    robot.mode stays "walk" while he sits, so the frame's policy field is the truth. None if unreadable.
+
+def posture():
+    """What his body is doing right now: ("sit" | "stand" | "walk" | ..., limp). (None, False) if unreadable.
+
+    robot.mode stays "walk" while he sits, so the policy field is the truth. robot.state is asked
+    first; one telemetry frame from robotctl monitor is the fallback.
     """
     try:
-        proc = subprocess.Popen([ROBOTCTL, "monitor", "--json"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        state = robot_call("robot.state", timeout=2.0)
+        policy = find_key(state, "policy")
+        if isinstance(policy, str):
+            return policy, bool(find_key(state, "limp"))
+        log("posture: robot.state has no policy; keys:", list(state)[:15] if isinstance(state, dict) else type(state))
+    except RobotError as e:
+        log("posture: robot.state failed:", e)
+    try:
+        proc = subprocess.Popen([ROBOTCTL, "monitor", "--json"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
-            ready = select.select([proc.stdout], [], [], 3.0)[0]
+            ready = select.select([proc.stdout], [], [], 5.0)[0]
             line = proc.stdout.readline() if ready else b""
         finally:
             proc.kill()
-            proc.wait()
+            _, err = proc.communicate()
+        if not line.strip():
+            log("posture: monitor gave nothing:", err.decode("utf-8", "replace").strip()[:200])
+            return None, False
         frame = json.loads(line)
         return frame.get("policy"), bool(frame.get("limp"))
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError) as e:
+        log("posture: monitor failed:", e)
         return None, False
 
 
