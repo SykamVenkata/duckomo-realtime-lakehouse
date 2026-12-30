@@ -809,7 +809,11 @@ def posture():
             log("posture: monitor gave nothing:", err.decode("utf-8", "replace").strip()[:200])
             return None, False
         frame = json.loads(line)
-        return frame.get("policy"), bool(frame.get("limp"))
+        policy = find_key(frame, "policy")  # nested in the frame, not at the top
+        if not isinstance(policy, str):
+            log("posture: frame has no policy; keys:", list(frame)[:15] if isinstance(frame, dict) else type(frame))
+            return None, False
+        return policy, bool(find_key(frame, "limp"))
     except (OSError, ValueError) as e:
         log("posture: monitor failed:", e)
         return None, False
