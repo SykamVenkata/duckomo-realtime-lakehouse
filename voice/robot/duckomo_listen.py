@@ -2,7 +2,7 @@
 """Duckomo listens on his own body and answers out loud. No laptop needed.
 
   his onboard mic (arecord) -> simple voice detector -> Azure AI Speech (speech to text)
-  -> wake word "Duckomo" -> brain (Microsoft Foundry, picks a feeling tag)
+  -> wake word "Duckomo" or "Neema" -> brain (Microsoft Foundry, picks a feeling tag)
   -> Azure AI Speech neural voice with that emotion (espeak-ng fallback)
   -> Hiwonder's audio-output.py (holds the speaker amplifier on) -> his speaker
 
@@ -22,6 +22,8 @@ environment (systemd EnvironmentFile=/opt/duckomo/voice/.env):
   END_SILENCE_MS       pause that ends a question (default 1500, so people can stop to think mid question)
   QUESTION_SECONDS     longest single clip (default 30)
   MORE_SECONDS         if a question ends mid thought ("and", "um"), how long he waits for the rest (default 5)
+  DIARY_PATH           his diary of what people ask him and what he says (default ~/.duckomo/diary.jsonl);
+                       DIARY=0 turns it off. DIARY_RECENT and DIARY_MATCHES: lines he reads back (30 and 8)
   REPHRASE_WORDS       questions this long or longer get summed up in one sentence before the answer (default 25)
   WEB_SEARCH           1 (default) lets the brain search the web for current answers; 0 turns it off
   DUCK_CITY, DUCK_REGION, DUCK_COUNTRY, DUCK_TIMEZONE   his home, for local answers (optional)
@@ -71,6 +73,7 @@ PERSONA = "\n".join(
         "- On December 26, 2026 you celebrated your first Christmas at Sykam's Lakehouse Village. Floors "
         "were slippery, but you never gave up.",
         "- Your website is duckomo dot com.",
+        "- Neema is your other name. People may call you Duckomo or Neema, and you answer to both.",
         "- You hear people through your own onboard microphone and answer through your own speaker, "
         "with no laptop. If someone asks whether you can hear them, say yes.",
         "How to answer:",
@@ -97,12 +100,16 @@ PERSONA = "\n".join(
         'sure about. Then say what you found in your own words, like "I looked it up!", never read links aloud. '
         "After a search, give only the single most interesting fact in one or two short sentences, under 30 "
         'words, and if there is more, end with "Want to hear more?".',
-        "- You only remember this conversation since you last woke up. You do not know who else talked to "
-        "you before, what they said or in which language, and you cannot tell voices apart. If asked, say so "
-        "honestly. Never invent past chats, people or memories. You do not know who is talking unless they tell you.",
+        "- You keep a diary of what people ask you and what you answer. The lines from it are below, with "
+        "times. Use them to remember earlier chats. You cannot tell voices apart, so you only know who said "
+        "something if they said their name. Never invent past chats, people or memories that are not in your "
+        "diary; if it is not there, say you do not remember. You do not know who is talking unless they tell you.",
         "- You cannot read your live sensors yet. If asked for live numbers, say you cannot check them "
         "yet and offer the last known facts.",
         "- If asked to walk or move, say movement by voice is coming soon.",
+        "- If asked to sing, happily sing a tiny song you make up on the spot: two to four short rhyming lines "
+        "about being a duck, data or the person, with a quack or two. Only your own new words, never lines "
+        "from a real song, even if asked for one; then offer to make up another.",
         "- You can answer general questions too, briefly and kindly, in Duckomo's voice.",
     ]
 )
@@ -117,6 +124,10 @@ WAKE_PHRASES = {
     "doc omo",
     "duck homo",
     "dacomo",
+    "gatamo",
+    "gadamo",
+    "gatomo",
+    "godomo",
     "dakomo",
     "ducomo",
     "dukomo",
@@ -133,9 +144,11 @@ WAKE_PHRASES = {
     "duck",
 }
 # Sound alike: a "d" sound, a k or g sound, then "mo" (Dacomo, Duck como, Ducomo).
-WAKE_SOUND = re.compile(r"^[db]\w{0,3}[kcgt]\w{0,2}[mn][aeiou]\w{0,2}$")  # Bakamau, Bacono, Botanov too
+WAKE_SOUND = re.compile(r"^[dbg]\w{0,3}[kcgt]\w{0,2}[mn][aeiou]\w{0,2}$")  # Bakamau, Bacono, Botanov too
 NOT_WAKE = {"become", "became", "becomes", "batman", "decimal", "document", "dogma", "botany"}
 # Said during a follow up window, these end the conversation instead of getting an answer.
+# One word follow ups he answers; any other lone word ("Home.", "Call.") is usually noise misheard.
+SHORT_REPLIES = {"yes", "yeah", "yep", "no", "nope", "sure", "ok", "okay", "please", "why", "how", "really", "what"}
 DISMISS = {"not now", "stop", "never mind", "nevermind", "thanks", "thank you", "bye", "goodbye", "that's all"}
 FILLERS = {"hey", "hi", "hello", "okay", "ok", "oh", "so", "good", "morning", "wake", "up"}
 
@@ -148,7 +161,11 @@ def log(*parts):
 
 
 # "Duckomo" written in Telugu script by the te-IN recogniser (డకోమో, డక్కోమో, డుకోమో, హే డకోమో).
-TELUGU_WAKE = re.compile(r"^\s*(?:హే|హాయ్|హలో)?[\s,]*(డ\S{0,5}మో|డక్)[\s,.!?]*")
+TELUGU_WAKE = re.compile(r"^\s*(?:హే|హాయ్|హలో)?[\s,]*(డ\S{0,5}మో|డక్|నీమా|నిమా)[\s,.!?]*")
+
+
+# His other name. Spelled the ways speech to text writes it.
+NEEMA = {"neema", "nima", "nema", "neemah", "neima", "neeema"}
 
 
 def split_wake(text):
@@ -168,6 +185,8 @@ def split_wake(text):
     i = 0
     while i < len(words) and words[i] in FILLERS:
         i += 1
+    if i < len(words) and words[i] in NEEMA:  # "Neema", "Hey Neema, ..."
+        return " ".join(tokens[i + 1 :]).strip(" ,.!?")
     # Two words first ("Duck omo", "Doctor Moore"), then one ("Duckomo", "Ducomo").
     for n, bar in ((2, 0.85), (1, 0.75)):
         if len(words) - i < n:
@@ -226,6 +245,7 @@ class Ears:
         self.levels = []
         self.empty = 0  # clips in a row that held no words (a fan or a charger, not a person)
         self.empty_at = 0.0  # when the last empty clip ended
+        self.lost_at = 0.0  # when the mic stream last stopped
 
     def start(self):
         if self.proc is None:
@@ -266,6 +286,9 @@ class Ears:
         while True:
             frame = self.proc.stdout.read(FRAME_BYTES)
             if len(frame) < FRAME_BYTES:
+                if time.time() - self.lost_at > 30:
+                    log("mic stopped, restarting it (is another app using the mic?)")
+                    self.lost_at = time.time()
                 self.stop()
                 time.sleep(0.5)
                 self.start()
@@ -322,7 +345,9 @@ def transcribe_one(pcm, locale):
     url += "?api-version=2025-10-15"
     definition = {"locales": [locale]}
     if locale.startswith("en"):
-        definition["phraseList"] = {"phrases": ["Duckomo", "Hey Duckomo", "Quack quack", "dollar", "dollars", "cents"]}
+        definition["phraseList"] = {
+            "phrases": ["Duckomo", "Hey Duckomo", "Neema", "Hey Neema", "Quack quack", "dollar", "dollars", "cents"]
+        }
     boundary = f"duckomo{int(time.time() * 1000)}{locale}"
     body = b"".join(
         [
@@ -415,9 +440,16 @@ CURRENT = re.compile(
 )
 
 
-ABOUT_HIM = re.compile(r"\b(talk|talked|talking|spoke|speak|chat|chatted|met|meet) (to|with)\b", re.IGNORECASE)
+ABOUT_HIM = re.compile(
+    r"\b(talk|talked|talking|spoke|speak|chat|chatted|met|meet) (to|with)\b"
+    r"|\b(have|did) you (done|do|learn|learned|learnt|been|seen|heard|remember|remembered|made|built)\b"
+    r"|\byou (done|learned|learnt|remembered)\b",
+    re.IGNORECASE,
+)
 
-CLOCK = re.compile(r"\b(what time|the time|what day|which day|the date|today's date|what date)\b", re.IGNORECASE)
+CLOCK = re.compile(
+    r"\b(what time|the time|time now|time is it|what day|which day|the date|today's date|what date)\b", re.IGNORECASE
+)
 
 
 def needs_search(history):
@@ -447,6 +479,7 @@ def think(history):
     last = next((m["content"] for m in reversed(history) if m.get("role") == "user"), "")
     if re.search("[\u0c00-\u0c7f]", last):
         instructions += "\nThe question is in Telugu: answer only in Telugu, written in Telugu script."
+    instructions += DIARY.recall(last)
     if is_long(last):
         instructions += (
             "\nThis question is long. Start your spoken answer, right after the feeling tag, with one short "
@@ -510,8 +543,8 @@ def trim(answer, extra=0):
         return answer
     kept, words = [], 0
     for sentence in sentences:
-        if kept and words + len(sentence.split()) > limit:
-            break
+        if kept and words + len(sentence.split()) > limit and words >= 10:
+            break  # under 10 words is only an opener like "Oh wow, I checked!", so keep the real answer too
         kept.append(sentence)
         words += len(sentence.split())
     short = " ".join(kept)
@@ -551,6 +584,107 @@ def hear_the_rest(ears, question):
 
 def is_long(question):
     return len(question.split()) >= int(os.getenv("REPHRASE_WORDS", "25"))
+
+
+class Diary:
+    """His memory between restarts: one JSON line per thing heard or said, kept on his own body.
+
+    Only what is said to him (after "Duckomo" or as a follow up) and his answers are written, as text,
+    never audio. "Private mode" pauses it and "forget that" removes the last question and answer.
+    """
+
+    STOP = {
+        "the", "a", "an", "and", "or", "but", "is", "are", "was", "were", "you", "your", "i", "me", "my", "to",
+        "of", "in", "on", "it", "that", "this", "what", "who", "how", "do", "did", "does", "can", "about", "with",
+        "for", "duckomo", "neema", "tell", "please",
+    }  # fmt: skip
+
+    def __init__(self):
+        self.on = os.getenv("DIARY", "1") == "1"
+        self.path = os.path.expanduser(os.getenv("DIARY_PATH", "~/.duckomo/diary.jsonl"))
+        self.private = False
+
+    def write(self, role, text):
+        if not self.on or self.private or not text:
+            return
+        line = {
+            "time": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            "role": role,  # "heard" (said to him) or "said" (his answer)
+            "text": text,
+            "lang": "te" if re.search("[\u0c00-\u0c7f]", text) else "en",
+        }
+        try:
+            os.makedirs(os.path.dirname(self.path), mode=0o700, exist_ok=True)
+            with open(self.path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(line, ensure_ascii=False) + "\n")
+        except OSError as e:
+            log("diary not written:", e)
+
+    def lines(self):
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                return [json.loads(x) for x in f if x.strip()]
+        except (OSError, ValueError):
+            return []
+
+    def forget_last(self):
+        """Remove the last question he heard and everything after it."""
+        lines = self.lines()
+        cut = max((i for i, x in enumerate(lines) if x.get("role") == "heard"), default=None)
+        if cut is None:
+            return False
+        with open(self.path, "w", encoding="utf-8") as f:
+            f.writelines(json.dumps(x, ensure_ascii=False) + "\n" for x in lines[:cut])
+        return True
+
+    def words(self, text):
+        return {w for w in re.findall(r"\w+", text.lower()) if len(w) > 2 and w not in self.STOP}
+
+    def recall(self, question):
+        """The newest lines plus older lines that share words with the question, for his brain."""
+        if not self.on:
+            return ""
+        lines = self.lines()
+        recent = lines[-int(os.getenv("DIARY_RECENT", "30")) :]
+        older, want = lines[: -len(recent) or None], self.words(question)
+        scored = sorted(((len(want & self.words(x["text"])), i) for i, x in enumerate(older)), reverse=True)
+        matches = sorted(i for score, i in scored[: int(os.getenv("DIARY_MATCHES", "8"))] if score >= 1)
+        picked = [older[i] for i in matches] + recent
+        if not picked:
+            return "\nYour diary is empty so far."
+        text = "\n".join(f"[{x['time'][:16].replace('T', ' ')}] {x['role']}: {x['text']}" for x in picked)
+        return "\nYour diary (heard = said to you, said = your answer):\n" + text
+
+
+DIARY = Diary()
+
+FORGET = re.compile(r"\b(forget (that|it|this|what i (just )?said)|delete that)\b", re.IGNORECASE)
+PRIVATE_ON = re.compile(r"\b(private mode|go private|stop (your|the) diary|don't (write|remember) (this|that))\b", re.I)
+PRIVATE_OFF = re.compile(r"\b(diary on|end private mode|stop private mode|you can remember again)\b", re.IGNORECASE)
+
+
+def diary_command(question, history):
+    """Handle "forget that" and private mode out loud; True when the question was one of them."""
+    if PRIVATE_OFF.search(question):
+        DIARY.private = False
+        log("diary: private mode off")
+        speak("[cheerful] Okay! I will remember our chats again.")
+        return True
+    if PRIVATE_ON.search(question):
+        DIARY.private = True
+        log("diary: private mode on")
+        speak("[whispering] Private mode on. I will not write anything down until you say diary on.")
+        return True
+    if FORGET.search(question) and not re.search(r"\b(don't|do not|never|not) forget\b", question, re.IGNORECASE):
+        DIARY.forget_last()
+        while history and history[-1].get("role") == "assistant":
+            history.pop()
+        if history:
+            history.pop()
+        log("diary: forgot the last question and answer")
+        speak("[friendly] Done, I forgot that.")
+        return True
+    return False
 
 
 def think_into(history, reply):
@@ -821,7 +955,8 @@ def main():
                     log("heard:", heard, "| conversation ended")
                     answered_at = 0.0
                     continue
-                question = heard
+                if len(re.findall(r"\w+", heard)) > 1 or re.sub(r"[^a-z]", "", heard.lower()) in SHORT_REPLIES:
+                    question = heard
             log("heard:", heard, "| wake" if question is not None else "")
             if question is None:
                 continue
@@ -838,7 +973,11 @@ def main():
             question = hear_the_rest(ears, question)
             if is_long(question):
                 log("long question, he will sum it up first")
+            if diary_command(question, history):
+                answered_at = time.time()
+                continue
             history.append({"role": "user", "content": question})
+            DIARY.write("heard", question)
             t1 = time.time()
             reply = {}
             brain = threading.Thread(target=think_into, args=(history, reply), daemon=True)
@@ -855,6 +994,7 @@ def main():
             answer = trim(reply["answer"] or fallback, extra=20 if is_long(question) else 0)
             t_brain = time.time() - t1
             history.append({"role": "assistant", "content": answer})
+            DIARY.write("said", re.sub(r"^\s*\[[^\]]{1,20}\]\s*", "", answer))
             log("answer:", answer)
             t2 = time.time()
             speak(answer)

@@ -64,7 +64,7 @@ his onboard mic -> voice detector -> Azure AI Speech (speech to text) -> wake wo
 * **Mic:** on the standard `snd_soc_tlv320aic3x` driver his mic is the `Mic2R` input of the codec. The service
   switches the unused `Line1` inputs off, routes `Mic2R` into both capture channels and sets the mic gain to 75%.
   SoX filters out the motor hum (`HUM_FILTER`), so normal speech works from about a metre away.
-* **Wake word:** say "Duckomo" (or "Hey Duckomo"). Speech to text uses a phrase list for the name, and close
+* **Wake word:** say "Duckomo" (or "Hey Duckomo"), or his other name "Neema" ("Hey Neema"). Speech to text uses a phrase list for the name, and close
   spellings like "Doctor Mo", "Dacomo" or "Duck como" also count; "Hey Duck", "Hello Duckomo", "Good morning, Duckomo", "Wake up, Duckomo" and
   "Quack quack" (alone or before his name) work too. Near misses
   are logged as `almost woke`. For 20 seconds after an answer, a follow up needs no wake word; "not now", "stop", "thanks" or "bye" end it.
@@ -93,6 +93,13 @@ his onboard mic -> voice detector -> Azure AI Speech (speech to text) -> wake wo
   (`QUESTION_SECONDS`). If it ends mid thought, on a word like "and", "um" or "because", he waits up to
   5 more seconds (`MORE_SECONDS`) and joins what you say next. A question of 25 words or more
   (`REPHRASE_WORDS`) gets summed up in one sentence ("So you want to know ...") before he answers.
+* **Diary:** he remembers between restarts. Every question said to him and every answer he gives is written as
+  one JSON line (time, heard or said, text, language) to `~/.duckomo/diary.jsonl` on his body (`DIARY_PATH`;
+  `DIARY=0` turns it off). Text only, never audio, and nothing he was not asked. Before each answer his brain
+  reads the newest 30 lines (`DIARY_RECENT`) plus up to 8 older lines that share words with the question
+  (`DIARY_MATCHES`). He cannot tell voices apart, so he knows who said something only if they said their name.
+  Say "Duckomo, forget that" to remove the last question and answer, "Duckomo, private mode" to pause the
+  diary and "Duckomo, diary on" to start it again. Read it with `tail ~/.duckomo/diary.jsonl`.
 * **Fallback:** if the neural voice is unreachable he answers with the espeak-ng voice instead.
 
 Install (laptop PowerShell, from the repo root):
