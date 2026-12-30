@@ -24,6 +24,7 @@ environment (systemd EnvironmentFile=/opt/duckomo/voice/.env):
   MORE_SECONDS         if a question ends mid thought ("and", "um"), how long he waits for the rest (default 5)
   DIARY_PATH           his diary of what people ask him and what he says (default ~/.duckomo/diary.jsonl);
                        DIARY=0 turns it off. DIARY_RECENT and DIARY_MATCHES: lines he reads back (30 and 8)
+  VOICE_COMMANDS       1 (default) lets spoken commands move him (sit, stand, look, nod, kick...); 0 turns them off
   REPHRASE_WORDS       questions this long or longer get summed up in one sentence before the answer (default 25)
   WEB_SEARCH           1 (default) lets the brain search the web for current answers; 0 turns it off
   DUCK_CITY, DUCK_REGION, DUCK_COUNTRY, DUCK_TIMEZONE   his home, for local answers (optional)
@@ -106,7 +107,9 @@ PERSONA = "\n".join(
         "diary; if it is not there, say you do not remember. You do not know who is talking unless they tell you.",
         "- You cannot read your live sensors yet. If asked for live numbers, say you cannot check them "
         "yet and offer the last known facts.",
-        "- If asked to walk or move, say movement by voice is coming soon.",
+        "- You can do these moves when someone says them: sit down, stand up, rest, stop, look left, right, up, "
+        "down or at me, nod, shake your head, quack, kick, peck and do a roll. If asked what you can do, name a few. "
+        "Walking by voice is coming soon.",
         "- If asked to sing, happily sing a tiny song you make up on the spot: two to four short rhyming lines "
         "about being a duck, data or the person, with a quack or two. Only your own new words, never lines "
         "from a real song, even if asked for one; then offer to make up another.",
@@ -663,6 +666,149 @@ PRIVATE_ON = re.compile(r"\b(private mode|go private|stop (your|the) diary|don't
 PRIVATE_OFF = re.compile(r"\b(diary on|end private mode|stop private mode|you can remember again)\b", re.IGNORECASE)
 
 
+class RobotError(Exception):
+    """robotd refused or could not be reached; the message says why."""
+
+
+ROBOT_IDS = iter(range(1, 1 << 30))
+
+
+def robot_call(method, params=None, timeout=5.0):
+    """One JSON-RPC 2.0 request to robotd on /run/robotd.sock; returns its result."""
+    ask = {"jsonrpc": "2.0", "id": next(ROBOT_IDS), "method": method}
+    if params is not None:
+        ask["params"] = params
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(timeout)
+            sock.connect("/run/robotd.sock")
+            sock.sendall((json.dumps(ask) + "\n").encode())
+            buffer = b""
+            while True:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    raise RobotError("robotd closed the connection")
+                buffer += chunk
+                while b"\n" in buffer:
+                    line, buffer = buffer.split(b"\n", 1)
+                    try:
+                        answer = json.loads(line)
+                    except ValueError:
+                        continue
+                    if answer.get("id") != ask["id"]:
+                        continue  # a notification or someone else's reply
+                    if answer.get("error"):
+                        raise RobotError(answer["error"].get("message", "refused"))
+                    result = answer.get("result")
+                    if isinstance(result, dict) and result.get("accepted") is False:
+                        raise RobotError(result.get("reason") or "refused")
+                    return result
+    except OSError as e:
+        raise RobotError(str(e)) from e
+
+
+def look(x, y, z):
+    return robot_call("robot.look", {"x": x, "y": y, "z": z, "neck_pitch": 0.0})
+
+
+GAZE = {  # trunk frame, metres: forward, left, up
+    "ahead": (1.0, 0.0, 0.0),
+    "straight": (1.0, 0.0, 0.0),
+    "forward": (1.0, 0.0, 0.0),
+    "left": (1.0, 0.8, 0.0),
+    "right": (1.0, -0.8, 0.0),
+    "up": (1.0, 0.0, 0.6),
+    "down": (0.6, 0.0, -0.4),
+    "at me": (1.0, 0.0, 0.3),
+}
+
+
+def gesture(points, pause=0.35):
+    for point in points:
+        look(*GAZE[point])
+        time.sleep(pause)
+    look(*GAZE["ahead"])
+
+
+BODY = {"sitting": False}
+
+POLITE = r"^(?:(?:please|can you|could you|will you|would you|now|okay|ok|and)\s+)*"
+END = r"(?:\s+(?:please|now|for me))*[\s.!?]*$"
+
+
+def move(text):
+    """Run a spoken body command; returns what he says back, or None if it was not one."""
+    said = re.sub(r"[,]", " ", text.lower()).strip()
+
+    def is_(pattern):
+        return re.match(POLITE + "(?:" + pattern + ")" + END, said)
+
+    if is_(r"stop|freeze|stay|halt|stop moving"):
+        robot_call("robot.stop")
+        return "[friendly] Stopping!"
+    if is_(r"stand up|stand|get up|up up"):
+        if BODY["sitting"]:
+            robot_call("robot.do", {"skill": "sit_toggle"})
+        else:
+            robot_call("robot.enable", {"on": True})
+        BODY["sitting"] = False
+        return "[excited] Standing up!"
+    if is_(r"sit down|sit|take a seat|have a seat"):
+        if not BODY["sitting"]:
+            robot_call("robot.do", {"skill": "sit_toggle"})
+        BODY["sitting"] = True
+        return "[cheerful] Sitting down!"
+    if is_(r"rest|take a rest|lie down|go to sleep|sleep|nap|take a nap"):
+        robot_call("robot.rest", timeout=15.0)
+        BODY["sitting"] = False
+        return "[whispering] Okay, resting now."
+    where = is_(r"look (left|right|up|down|straight|ahead|forward|at me)(?: side)?")
+    if where:
+        look(*GAZE[where.group(1)])
+        return "[friendly] Looking " + where.group(1).replace("at me", "at you") + "!"
+    if is_(r"nod|nod your head|say yes|yes yes"):
+        gesture(["up", "down", "up", "down"])
+        return "[cheerful] Yes yes!"
+    if is_(r"shake your head|say no|no no|shake head"):
+        gesture(["left", "right", "left", "right"])
+        return "[friendly] Nope!"
+    if is_(r"quack|quack for me|make a sound|honk"):
+        robot_call("robot.sound", {"tag": "chirp"})
+        return ""  # the quack is the answer
+    if is_(r"kick|kick the ball|kick it|give it a kick"):
+        robot_call("robot.do", {"skill": "kick_left"}, timeout=10.0)
+        return "[excited] Kick!"
+    if is_(r"peck|pick it up|pick up|grab it|pick that up"):
+        robot_call("robot.do", {"skill": "ground_pick"}, timeout=10.0)
+        return "[cheerful] Peck peck!"
+    if is_(r"do a roll|roll|roll over|do a trick|do a roulade"):
+        robot_call("robot.do", {"skill": "roulade"}, timeout=10.0)
+        return "[excited] Wheee!"
+    return None
+
+
+def body_command(question):
+    """Spoken moves ("sit down", "look left"); True when the question was one."""
+    if os.getenv("VOICE_COMMANDS", "1") != "1":
+        return False
+    try:
+        reply = move(question)
+    except RobotError as e:
+        log("move refused:", e)
+        reason = str(e).lower()
+        if "enable" in reason or "policy" in reason or "driving" in reason:
+            speak("[friendly] I need to be standing first. Say stand up!")
+        else:
+            speak("[sad] Hmm, my body says no to that right now.")
+        return True
+    if reply is None:
+        return False
+    log("move:", question)
+    if reply:
+        speak(reply)
+    return True
+
+
 def diary_command(question, history):
     """Handle "forget that" and private mode out loud; True when the question was one of them."""
     if PRIVATE_OFF.search(question):
@@ -973,6 +1119,9 @@ def main():
             question = hear_the_rest(ears, question)
             if is_long(question):
                 log("long question, he will sum it up first")
+            if body_command(question):
+                answered_at = time.time()
+                continue
             if diary_command(question, history):
                 answered_at = time.time()
                 continue

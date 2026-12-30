@@ -100,6 +100,10 @@ his onboard mic -> voice detector -> Azure AI Speech (speech to text) -> wake wo
   (`DIARY_MATCHES`). He cannot tell voices apart, so he knows who said something only if they said their name.
   Say "Duckomo, forget that" to remove the last question and answer, "Duckomo, private mode" to pause the
   diary and "Duckomo, diary on" to start it again. Read it with `tail ~/.duckomo/diary.jsonl`.
+* **Voice commands:** short spoken commands move him through robotd on `/run/robotd.sock` (`VOICE_COMMANDS=0`
+  turns them off): "sit down", "stand up", "rest", "stop", "look left / right / up / down / at me", "nod",
+  "shake your head", "quack", "kick", "peck" and "do a roll". They are answered without the brain, so they are
+  quick. Most need him standing with his walking policy on ("stand up" first). Walking by voice comes later.
 * **Fallback:** if the neural voice is unreachable he answers with the espeak-ng voice instead.
 
 Install (laptop PowerShell, from the repo root):
