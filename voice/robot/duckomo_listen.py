@@ -97,6 +97,9 @@ PERSONA = "\n".join(
         'sure about. Then say what you found in your own words, like "I looked it up!", never read links aloud. '
         "After a search, give only the single most interesting fact in one or two short sentences, under 30 "
         'words, and if there is more, end with "Want to hear more?".',
+        "- You only remember this conversation since you last woke up. You do not know who else talked to "
+        "you before, what they said or in which language, and you cannot tell voices apart. If asked, say so "
+        "honestly. Never invent past chats, people or memories. You do not know who is talking unless they tell you.",
         "- You cannot read your live sensors yet. If asked for live numbers, say you cannot check them "
         "yet and offer the last known facts.",
         "- If asked to walk or move, say movement by voice is coming soon.",
@@ -412,6 +415,8 @@ CURRENT = re.compile(
 )
 
 
+ABOUT_HIM = re.compile(r"\b(talk|talked|talking|spoke|speak|chat|chatted|met|meet) (to|with)\b", re.IGNORECASE)
+
 CLOCK = re.compile(r"\b(what time|the time|what day|which day|the date|today's date|what date)\b", re.IGNORECASE)
 
 
@@ -420,6 +425,8 @@ def needs_search(history):
     last = next((m["content"] for m in reversed(history) if m.get("role") == "user"), "")
     if re.search(r"\bhear me\b", last, re.IGNORECASE):
         return False  # "can you hear me now" is about his ears, not the news
+    if ABOUT_HIM.search(last):
+        return False  # "did you talk to anyone today" is about him, not the news
     # "Yes" after "Want to hear more?" must look it up again, not make the rest up.
     said = [m["content"] for m in history if m.get("role") == "assistant"]
     if (
@@ -519,8 +526,11 @@ UNFINISHED = {
 
 
 def unfinished(text):
+    text = text.rstrip()
+    if text.endswith("?"):
+        return False  # "What?" is a whole question
     words = re.findall(r"[a-z']+", text.lower())
-    return text.rstrip().endswith(("...", ",", "-")) or bool(words and words[-1] in UNFINISHED)
+    return text.endswith(("...", ",", "-")) or bool(words and words[-1] in UNFINISHED)
 
 
 def hear_the_rest(ears, question):
