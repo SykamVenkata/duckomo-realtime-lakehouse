@@ -2,7 +2,7 @@
 """Duckomo listens on his own body and answers out loud. No laptop needed.
 
   his onboard mic (arecord) -> simple voice detector -> Azure AI Speech (speech to text)
-  -> wake word "Duckomo" -> brain (Microsoft Foundry, picks a feeling tag)
+  -> wake word "Duckomo" or "Neema" -> brain (Microsoft Foundry, picks a feeling tag)
   -> Azure AI Speech neural voice with that emotion (espeak-ng fallback)
   -> Hiwonder's audio-output.py (holds the speaker amplifier on) -> his speaker
 
@@ -73,6 +73,7 @@ PERSONA = "\n".join(
         "- On December 26, 2026 you celebrated your first Christmas at Sykam's Lakehouse Village. Floors "
         "were slippery, but you never gave up.",
         "- Your website is duckomo dot com.",
+        "- Neema is your other name. People may call you Duckomo or Neema, and you answer to both.",
         "- You hear people through your own onboard microphone and answer through your own speaker, "
         "with no laptop. If someone asks whether you can hear them, say yes.",
         "How to answer:",
@@ -160,7 +161,11 @@ def log(*parts):
 
 
 # "Duckomo" written in Telugu script by the te-IN recogniser (డకోమో, డక్కోమో, డుకోమో, హే డకోమో).
-TELUGU_WAKE = re.compile(r"^\s*(?:హే|హాయ్|హలో)?[\s,]*(డ\S{0,5}మో|డక్)[\s,.!?]*")
+TELUGU_WAKE = re.compile(r"^\s*(?:హే|హాయ్|హలో)?[\s,]*(డ\S{0,5}మో|డక్|నీమా|నిమా)[\s,.!?]*")
+
+
+# His other name. Spelled the ways speech to text writes it.
+NEEMA = {"neema", "nima", "nema", "neemah", "neima", "neeema"}
 
 
 def split_wake(text):
@@ -180,6 +185,8 @@ def split_wake(text):
     i = 0
     while i < len(words) and words[i] in FILLERS:
         i += 1
+    if i < len(words) and words[i] in NEEMA:  # "Neema", "Hey Neema, ..."
+        return " ".join(tokens[i + 1 :]).strip(" ,.!?")
     # Two words first ("Duck omo", "Doctor Moore"), then one ("Duckomo", "Ducomo").
     for n, bar in ((2, 0.85), (1, 0.75)):
         if len(words) - i < n:
@@ -334,7 +341,9 @@ def transcribe_one(pcm, locale):
     url += "?api-version=2025-10-15"
     definition = {"locales": [locale]}
     if locale.startswith("en"):
-        definition["phraseList"] = {"phrases": ["Duckomo", "Hey Duckomo", "Quack quack", "dollar", "dollars", "cents"]}
+        definition["phraseList"] = {
+            "phrases": ["Duckomo", "Hey Duckomo", "Neema", "Hey Neema", "Quack quack", "dollar", "dollars", "cents"]
+        }
     boundary = f"duckomo{int(time.time() * 1000)}{locale}"
     body = b"".join(
         [
@@ -583,7 +592,7 @@ class Diary:
     STOP = {
         "the", "a", "an", "and", "or", "but", "is", "are", "was", "were", "you", "your", "i", "me", "my", "to",
         "of", "in", "on", "it", "that", "this", "what", "who", "how", "do", "did", "does", "can", "about", "with",
-        "for", "duckomo", "tell", "please",
+        "for", "duckomo", "neema", "tell", "please",
     }  # fmt: skip
 
     def __init__(self):

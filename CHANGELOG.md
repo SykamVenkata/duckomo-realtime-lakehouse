@@ -4,6 +4,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/). Versions follow [Semant
 
 ## [Unreleased]
 ### Added
+- Voice on the robot: his other name, Neema, wakes him too ("Neema", "Hey Neema", and నీమా in Telugu), and he knows it is his name
 - Voice on the robot: a diary. He writes every question said to him and every answer to ~/.duckomo/diary.jsonl on his body and reads the newest and the matching lines back before he answers, so he remembers across restarts. "Forget that" removes the last question and answer; "private mode" pauses the diary and "diary on" restarts it
 - Voice on the robot: "Doctor Mom", "Doc Moe" and other two word splits of his name (doctor, doc, duck or dock followed by a short "m" word) now wake him. The empty clip guard raised the detector threshold up to 3x and never let go, which made him hear only very close voices; it is now at most 1.5x and resets after 30 quiet seconds. The voice detector is also more sensitive (starts at 1.8x the room level after 60 ms, `EARS_MIN` 120), logs `quiet sound` when something was heard but too quiet to count, and waits 10 s for a question after "Yes?"
 - Voice on the robot moves his beak while he talks: each sound is measured every 40 ms and sent to robotd as the `robot.mouth` intent (newline delimited JSON-RPC on `/run/robotd.sock`), wider on loud syllables, closed in pauses and at the end. It works while he is standing; `BEAK=0` turns it off
