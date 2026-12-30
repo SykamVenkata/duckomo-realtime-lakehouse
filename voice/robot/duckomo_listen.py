@@ -164,7 +164,7 @@ def log(*parts):
 
 
 # "Duckomo" written in Telugu script by the te-IN recogniser (డకోమో, డక్కోమో, డుకోమో, హే డకోమో).
-TELUGU_WAKE = re.compile(r"^\s*(?:హే|హాయ్|హలో)?[\s,]*(డ\S{0,5}మో|డక్|నీమా|నిమా)[\s,.!?]*")
+TELUGU_WAKE = re.compile(r"^\s*(?:హే|హాయ్|హలో)?[\s,]*(డ\S{0,5}మో|డక్|నీమా|నిమా|మీమా)[\s,.!?]*")
 
 
 # His other name. Spelled the ways speech to text writes it.
@@ -424,6 +424,10 @@ def transcribe(pcm):
             continue
         if locale.startswith("te") and not re.search("[\u0c00-\u0c7f]", text):
             continue
+        # An English body command ("Neema, shake your head") beats a Telugu guess at it ("మీమా, శేఖ్").
+        english = next((v[0] for k, v in heard.items() if k.startswith("en")), "")
+        if locale.startswith("te") and COMMAND_WORD.search(english):
+            continue
         # Telugu that is only his name ("నీమా.") loses to English that says more ("Neema stand up").
         wake = TELUGU_WAKE.match(text)
         if locale.startswith("te") and wake and not text[wake.end() :].strip(" .,!?"):
@@ -436,6 +440,9 @@ def transcribe(pcm):
         log("languages:", ", ".join(f"{k} {v[1]:.2f} {v[0]!r}" for k, v in heard.items()))
     return best
 
+
+# Words that make an English clip a body command, so Telugu never wins it.
+COMMAND_WORD = re.compile(r"\b(stand|sit|look|nod|shake|rest|stop|kick|peck|roll|quack|freeze)\b", re.IGNORECASE)
 
 WEB = {"on": os.getenv("WEB_SEARCH", "1") == "1"}
 
@@ -760,7 +767,7 @@ def gesture(points, pause=0.35):
 
 BODY = {"sitting": False}
 
-POLITE = r"^(?:(?:please|can you|could you|will you|would you|now|okay|ok|and)\s+)*"
+POLITE = r"^(?:(?:please|can you|could you|will you|would you|now|okay|ok|and|the|command|hey|neema|duckomo)\s+)*"
 END = r"(?:\s+(?:please|now|for me))*[\s.!?]*$"
 
 
