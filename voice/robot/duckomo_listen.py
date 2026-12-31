@@ -658,6 +658,11 @@ def transcribe(pcm):
         english = next((v[0] for k, v in heard.items() if k.startswith("en")), "")
         if locale.startswith("te") and COMMAND_WORD.search(english):
             continue
+        # One or two Telugu script words over clear English are usually English spelled in Telugu
+        # ("ఎస్." for "Yes."), so a short "yes" or "please continue" stays English.
+        english_score = next((v[1] for k, v in heard.items() if k.startswith("en")), 0.0)
+        if locale.startswith("te") and english and english_score >= 0.1 and len(text.split()) <= 2:
+            continue
         # Telugu that is only his name ("నీమా.") loses to English that says more ("Neema stand up").
         wake = TELUGU_WAKE.match(text)
         if locale.startswith("te") and wake and not text[wake.end() :].strip(" .,!?"):
@@ -1691,7 +1696,9 @@ def move_beak(path, done):
                 message = {"jsonrpc": "2.0", "method": "robot.mouth", "params": {"open": round(open_, 3)}}
                 sock.sendall((json.dumps(message) + "\n").encode())
 
-            time.sleep(float(os.getenv("BEAK_DELAY", "0.35")))  # the player takes a moment to start
+            # Hiwonder's player adds a short warm up before the sound; with barge in, paplay starts at once.
+            lag = os.getenv("BEAK_DELAY_BARGE", "0.05") if BARGE["on"] else os.getenv("BEAK_DELAY", "0.35")
+            time.sleep(float(lag))
             start = time.time()
             for i, open_ in enumerate(shape):
                 if done.is_set():
