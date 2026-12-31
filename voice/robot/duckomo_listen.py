@@ -25,7 +25,7 @@ environment (systemd EnvironmentFile=/opt/duckomo/voice/.env):
   DIARY_PATH           his diary of what people ask him and what he says (default ~/.duckomo/diary.jsonl);
                        DIARY=0 turns it off. DIARY_RECENT and DIARY_MATCHES: lines he reads back (30 and 8)
   VOICE_COMMANDS       1 (default) lets spoken commands move him (sit, stand, look, nod, kick...); 0 turns them off
-  NOISE_REDUCE, NOISE_AMOUNT, NOISE_SECONDS   learns his fan noise for 3 s at start up and subtracts it (off by default: 0, 0.2, 3)
+  NOISE_REDUCE, NOISE_AMOUNT, NOISE_SECONDS   subtract his learned fan noise (default off: 0, 0.2, 3)
   PHONE_PIN            set it (4+ characters) to turn on the phone page: http://<his WiFi address>:PHONE_PORT/?pin=...
   PHONE_PORT           port of the phone page (default 8090)
   STREAM_ANSWERS       1 (default): he starts talking at the brain's first sentence; 0 waits for the whole answer
@@ -313,7 +313,7 @@ def learn_noise():
     """Record a few quiet seconds of his own fan and hum, so sox noisered can take them out of every clip.
 
     The head fan is a steady noise, which is exactly what noise reduction removes well, so quieter
-    and further voices stand out. Off by default (NOISE_REDUCE=1 turns it on): in a real test he heard far better without it.
+    and further voices stand out. Off by default; NOISE_REDUCE=1 turns it on (he heard better without it).
     """
     if os.path.exists(NOISE_PROFILE):
         os.remove(NOISE_PROFILE)
