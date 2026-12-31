@@ -67,7 +67,8 @@ his onboard mic -> voice detector -> Azure AI Speech (speech to text) -> wake wo
 * **Wake word:** say "Duckomo" (or "Hey Duckomo"), or his other name "Neema" ("Hey Neema"). Speech to text uses a phrase list for the name, and close
   spellings like "Doctor Mo", "Dacomo" or "Duck como" also count; "Hey Duck", "Hello Duckomo", "Good morning, Duckomo", "Wake up, Duckomo" and
   "Quack quack" (alone or before his name) work too. Near misses
-  are logged as `almost woke`. For 20 seconds after an answer, a follow up needs no wake word; "not now", "stop", "thanks" or "bye" end it.
+  are logged as `almost woke`. Conversation mode: for 45 seconds after each answer (`FOLLOW_UP_SECONDS`) you can keep talking with no wake word,
+  like a normal chat; "bye", "thanks", "that's all" or "not now" end it with a short goodbye, and a quiet spell ends it too.
 * **Feelings:** the brain starts each answer with a tag such as `[excited]`, `[hopeful]` or `[sad]`, and the neural
   voice speaks it in that style, shifted up with SoX into an original cartoon duck voice (`NEURAL_FX`).
   He starts talking after the first sentence is ready.
@@ -110,6 +111,11 @@ his onboard mic -> voice detector -> Azure AI Speech (speech to text) -> wake wo
   hum) and every clip after that goes through `sox noisered` with that profile (`NOISE_REDUCE=0` turns it off,
   `NOISE_AMOUNT` 0.2 sets how hard, higher removes more but can blur words). Keep the room quiet for the first
   seconds after a restart.
+* **Talks like a person in a chat:** the moment you stop talking he says a quick "Mm-hm!", "Okay!", "Got it!" or "Hmm..."
+  (`THINKING_CHANCE`, default 0.85), then starts speaking the first sentence of his answer while his brain is still
+  writing the rest (`STREAM_ANSWERS=1`, the default). The log line `timing:` shows how long the first words took.
+  If streaming fails he falls back to waiting for the whole answer. Interrupting him mid answer comes later, once the
+  replacement head fan is in and echo cancelling can tell his own voice from yours.
 * **Phone page:** set `PHONE_PIN` (4 or more characters) in the .env and he serves a page on your home WiFi at
   `http://<his WiFi address>:8090/?pin=<PHONE_PIN>` (`PHONE_PORT` changes the port). Type a question, or tap the mic
   on the phone keyboard and speak, and he answers out loud from his own speaker. Buttons send the voice commands
