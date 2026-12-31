@@ -112,8 +112,8 @@ PERSONA = "\n".join(
         "times. Use them to remember earlier chats. You cannot tell voices apart, so you only know who said "
         "something if they said their name. Never invent past chats, people or memories that are not in your "
         "diary; if it is not there, say you do not remember. You do not know who is talking unless they tell you.",
-        "- You cannot read your live sensors yet. If asked for live numbers, say you cannot check them "
-        "yet and offer the last known facts.",
+        "- When asked about your battery, temperature, motors or posture, your live sensor readings are given "
+        "below; answer from those numbers only, in plain words, and never guess numbers that are not there.",
         "- You can do these moves when someone says them: sit down, stand up, rest, stop, look left, right, up, "
         "down or at me, nod, shake your head, quack, kick (left or right), peck, walk forward or back, turn left "
         "or right, turn around, step left or right and come here. If asked what you can do, name a few. You cannot "
@@ -534,6 +534,8 @@ def needs_search(history):
         return False  # "can you hear me now" is about his ears, not the news
     if ABOUT_HIM.search(last):
         return False  # "did you talk to anyone today" is about him, not the news
+    if BODY_QUESTION.search(last):
+        return False  # "how is your battery now" is read from his own sensors
     # "Yes" after "Want to hear more?" must look it up again, not make the rest up.
     said = [m["content"] for m in history if m.get("role") == "assistant"]
     if (
@@ -555,6 +557,15 @@ def think(history):
     if re.search("[\u0c00-\u0c7f]", last):
         instructions += "\nThe question is in Telugu: answer only in Telugu, written in Telugu script."
     instructions += DIARY.recall(last)
+    if BODY_QUESTION.search(last):
+        status = body_status()
+        log("body status:", (status or "unreadable").replace("\n", "; "))
+        instructions += (
+            "\nYour body right now, read live from your own sensors (use these exact numbers, in plain words):\n"
+            + status
+            if status
+            else "\nYou tried to read your own sensors just now but could not; say so if asked about your body."
+        )
     if is_long(last):
         instructions += (
             "\nThis question is long. Start your spoken answer, right after the feeling tag, with one short "
@@ -840,6 +851,18 @@ def posture():
         if STATE_METHOD["on"]:
             log("posture: robot.state failed, using telemetry from now on:", e)
         STATE_METHOD["on"] = False
+    frame = one_frame()
+    if frame is None:
+        return None, False
+    policy = find_key(frame, "policy")  # nested in the frame, not at the top
+    if not isinstance(policy, str):
+        log("posture: frame has no policy; keys:", list(frame)[:15] if isinstance(frame, dict) else type(frame))
+        return None, False
+    return policy, bool(find_key(frame, "limp"))
+
+
+def one_frame():
+    """One telemetry frame from robotctl monitor --json, as a dict; None if none came within 5 seconds."""
     try:
         proc = subprocess.Popen([ROBOTCTL, "monitor", "--json"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
@@ -849,17 +872,65 @@ def posture():
             proc.kill()
             _, err = proc.communicate()
         if not line.strip():
-            log("posture: monitor gave nothing:", err.decode("utf-8", "replace").strip()[:200])
-            return None, False
-        frame = json.loads(line)
-        policy = find_key(frame, "policy")  # nested in the frame, not at the top
-        if not isinstance(policy, str):
-            log("posture: frame has no policy; keys:", list(frame)[:15] if isinstance(frame, dict) else type(frame))
-            return None, False
-        return policy, bool(find_key(frame, "limp"))
+            log("telemetry: monitor gave nothing:", err.decode("utf-8", "replace").strip()[:200])
+            return None
+        return json.loads(line)
     except (OSError, ValueError) as e:
-        log("posture: monitor failed:", e)
-        return None, False
+        log("telemetry: monitor failed:", e)
+        return None
+
+
+JOINT_NAMES = [  # joint order on the wire, as in the simulator and the data contract
+    "left hip yaw", "left hip roll", "left hip pitch", "left knee", "left ankle",
+    "neck pitch", "head pitch", "head yaw", "head roll", "mouth",
+    "right hip yaw", "right hip roll", "right hip pitch", "right knee", "right ankle",
+]  # fmt: skip
+
+BODY_QUESTION = re.compile(
+    r"\b(battery|charge|charged|charging|power|volt|voltage|energy|hot|warm|cool|temperature|temp|heat|"
+    r"motor|motors|servo|servos|joint|joints|knee|ankle|hip|leg|legs|fallen|fall|standing|sitting|posture|"
+    r"tired|body|healthy|health|feel physically|how are your)\b",
+    re.IGNORECASE,
+)
+
+
+def body_status():
+    """What his body reports right now, in a few plain lines for his brain; None if no frame."""
+    frame = one_frame()
+    if frame is None:
+        return None
+    lines = []
+    servos = find_key(frame, "servo_status")
+    if isinstance(servos, list) and servos:
+        volts = [s.get("voltage") for s in servos if isinstance(s, dict) and isinstance(s.get("voltage"), (int, float))]
+        volts = [v for v in volts if 4.0 < v < 10.0]
+        if volts:
+            low = min(volts)
+            full, empty = float(os.getenv("BATTERY_FULL_V", "8.4")), float(os.getenv("BATTERY_EMPTY_V", "7.0"))
+            percent = max(0, min(100, round((low - empty) / (full - empty) * 100)))
+            lines.append(f"battery: {low:.2f} V, roughly {percent}% (2 cell pack, about 8.4 V full)")
+            if low < 7.2:
+                lines.append("battery is too low for the legs to switch on (they need 7.2 V): ask to be charged")
+        temps = [
+            (s.get("temperature"), JOINT_NAMES[i] if i < len(JOINT_NAMES) else f"joint {i}")
+            for i, s in enumerate(servos)
+            if isinstance(s, dict) and isinstance(s.get("temperature"), (int, float)) and 0 < s["temperature"] < 150
+        ]
+        if temps:
+            hot, where = max(temps)
+            average = sum(t for t, _ in temps) / len(temps)
+            lines.append(f"motors: hottest {hot:.0f} C in the {where}, average {average:.0f} C (above 60 C is hot)")
+    policy = find_key(frame, "policy")
+    if isinstance(policy, str):
+        lines.append(f"posture: {policy}")
+    if find_key(frame, "fallen"):
+        lines.append("he has fallen over")
+    if find_key(frame, "limp"):
+        lines.append("his motors are relaxed (resting)")
+    loop = find_key(frame, "loop")
+    if isinstance(loop, dict) and isinstance(loop.get("hz"), (int, float)):
+        lines.append(f"control loop: {loop['hz']:.0f} Hz")
+    return "\n".join(lines) or None
 
 
 POLITE = r"^(?:(?:please|can you|could you|will you|would you|now|okay|ok|and|the|command|hey|neema|duckomo)\s+)*"
