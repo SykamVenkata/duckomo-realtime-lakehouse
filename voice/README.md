@@ -115,6 +115,11 @@ his onboard mic -> voice detector -> Azure AI Speech (speech to text) -> wake wo
   on the phone keyboard and speak, and he answers out loud from his own speaker. Buttons send the voice commands
   (stand, sit, walk, turn, look, nod, kick). STOP goes to his body at once, even mid walk. Anyone on the same WiFi
   who knows the PIN can use it, so pick one that is not easy to guess. It is off when `PHONE_PIN` is not set.
+* **Answers from his own body:** questions about his battery, temperature, motors or posture ("How is your
+  battery?", "Are you hot?", "How are your legs?") read one live telemetry frame from `robotctl monitor --json`
+  and give his brain the numbers: lowest servo voltage as battery (with a rough percentage between
+  `BATTERY_EMPTY_V` 7.0 and `BATTERY_FULL_V` 8.4), hottest and average motor temperature with the joint name,
+  posture, fallen and resting flags, and the control loop rate. These questions never trigger a web search.
 * **Fallback:** if the neural voice is unreachable he answers with the espeak-ng voice instead.
 
 Install (laptop PowerShell, from the repo root):
