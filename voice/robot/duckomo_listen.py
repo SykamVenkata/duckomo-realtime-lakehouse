@@ -505,7 +505,9 @@ class Ears:
         ordered = sorted(self.levels)
         return ordered[len(ordered) // 5] if ordered else 200.0
 
-    def phrase(self, timeout=None, until=None, on_start=None, factor=1.8, least=None, frames=2, armed=None):
+    def phrase(
+        self, timeout=None, until=None, on_start=None, factor=1.8, least=None, frames=2, armed=None, on_voiced=None
+    ):
         """Wait for speech, return its PCM when the speaker pauses; None on timeout.
 
         until() returning True before anyone speaks also gives None; on_start() runs the moment speech
@@ -549,6 +551,8 @@ class Ears:
                     return None
                 continue
             voiced.append(frame)
+            if on_voiced and on_voiced(voiced):  # barge in heard enough to decide: stop here
+                return b"".join(voiced)
             silent = silent + 1 if level < max(110.0, floor * 1.4) else 0
             seconds = len(voiced) * FRAME_MS / 1000
             end_ms = int(os.getenv("END_SILENCE_MS", "900"))
@@ -1928,26 +1932,45 @@ def start_barge_watch(ears):
         return None
     done, result = threading.Event(), {}
 
-    def cut_in(level, start, floor):
-        log(f"barge in: someone started talking, he stops (level {level:.0f}, needs {start:.0f}, room {floor:.0f})")
-        BARGE["interrupt"].set()
+    def maybe(level, start, floor):
+        log(f"barge in: loud sound while he talks (level {level:.0f}, needs {start:.0f}, room {floor:.0f}), checking")
 
     grace = float(os.getenv("BARGE_GRACE", "0.6"))
+    check_frames = int(os.getenv("BARGE_CHECK_MS", "1000")) // FRAME_MS
 
     def armed():  # only while a sentence plays, after its first moments (amp click, echo canceller settling)
         return BARGE["playing"] and time.time() - BARGE["playing_since"] > grace
 
+    def person(voiced):
+        """After about a second of loud sound: is it words that are not his own? Then he stops."""
+        if len(voiced) < check_frames:
+            return False
+        heard = transcribe(b"".join(voiced))
+        if not heard or own_echo(heard, LAST["said"]):
+            log("barge in: only his own voice" + (f" ({heard!r})" if heard else "") + ", he keeps talking")
+            return True  # end this listen; the watcher starts a new one
+        log("barge in: someone talked over him:", repr(heard), "| he stops")
+        result["heard"] = heard
+        BARGE["interrupt"].set()
+        return True
+
     def watch():
         try:
-            result["pcm"] = ears.phrase(
-                until=done.is_set,
-                on_start=cut_in,
-                factor=float(os.getenv("BARGE_FACTOR", "4.0")),
-                least=float(os.getenv("BARGE_MIN", "250")),
-                frames=max(2, int(os.getenv("BARGE_MS", "300")) // FRAME_MS),
-                armed=armed,
-            )
-        except Exception as e:  # the mic hiccup must never stop his answer
+            while not done.is_set() and not BARGE["interrupt"].is_set():
+                pcm = ears.phrase(
+                    until=done.is_set,
+                    on_start=maybe,
+                    factor=float(os.getenv("BARGE_FACTOR", "4.0")),
+                    least=float(os.getenv("BARGE_MIN", "250")),
+                    frames=max(2, int(os.getenv("BARGE_MS", "300")) // FRAME_MS),
+                    armed=armed,
+                    on_voiced=person,
+                )
+                if BARGE["interrupt"].is_set():
+                    # keep listening to the end of what they say, so the whole question is heard
+                    rest = ears.phrase(timeout=float(os.getenv("BARGE_REST_SECONDS", "2")))
+                    result["pcm"] = pcm + (rest or b"")
+        except Exception as e:  # a mic hiccup must never stop his answer
             log("barge watch stopped:", e)
 
     thread = threading.Thread(target=watch, daemon=True)
