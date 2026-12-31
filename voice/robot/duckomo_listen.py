@@ -40,6 +40,7 @@ environment (systemd EnvironmentFile=/opt/duckomo/voice/.env):
 
 import array
 import atexit
+import contextlib
 import hmac
 import http.server
 import io
@@ -119,23 +120,44 @@ def setup_barge_in():
     log("barge in on: he keeps listening while he talks, through echo cancelling")
 
 
-def amp_on(seconds):
-    """Hold the speaker amp on: Hiwonder's allowed player plays silence to ALSA's null device meanwhile."""
+def amp_on(seconds=None):
+    """Hold the speaker amp on: Hiwonder's allowed player plays silence to ALSA's null device meanwhile.
+
+    The player runs as root, so it cannot be signalled; it gets silence on its input instead, and closing
+    that input (amp_off) lets it finish by itself and release the amp. seconds is unused, kept for callers.
+    """
     command = ["sudo", "-n", "/usr/bin/python3", AUDIO_OUTPUT, "-q", "-D", "null", "-t", "raw"]
-    command += ["-f", "S16_LE", "-r", "8000", "-c", "1", "-d", str(max(1, int(seconds) + 1)), "/dev/zero"]
-    proc = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    command += ["-f", "S16_LE", "-r", "8000", "-c", "1"]
+    try:
+        proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as e:
+        log("amp hold failed:", e)
+        return None
+
+    def feed():
+        silence = bytes(1600)  # 0.1 s at 8 kHz; the pipe paces this to real time
+        try:
+            while True:
+                proc.stdin.write(silence)
+                proc.stdin.flush()
+        except (OSError, ValueError):  # amp_off closed the input, or the player ended
+            pass
+
+    threading.Thread(target=feed, daemon=True).start()
     time.sleep(float(os.getenv("AMP_WARMUP", "0.35")))
     return proc
 
 
 def amp_off(proc):
+    """Let the amp hold end: close its input and give it a moment. Never raises."""
     if proc is None:
         return
-    proc.terminate()
+    with contextlib.suppress(OSError, ValueError):
+        proc.stdin.close()
     try:
         proc.wait(timeout=3)
     except subprocess.TimeoutExpired:
-        proc.kill()
+        log("amp hold did not end by itself")
 
 
 def wav_seconds(path):
