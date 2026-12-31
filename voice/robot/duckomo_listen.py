@@ -19,6 +19,8 @@ environment (systemd EnvironmentFile=/opt/duckomo/voice/.env):
   EARS_MIN             quietest sound level that can start a clip (default 120; lower hears further)
   VOICE_ENGINE         neural (default) or espeak
   FOLLOW_UP_SECONDS    conversation mode: how long after he answers you can talk with no wake word (default 45)
+  BARGE_IN             1 lets you cut in while he talks: mic and speaker go through PulseAudio echo cancelling
+                       (default 0). BARGE_FACTOR (default 3.0) sets how much louder than the room you must be
   END_SILENCE_MS       pause that ends a question (default 900; "and", "the" and other unfinished endings wait longer)
   QUESTION_SECONDS     longest single clip (default 30)
   MORE_SECONDS         if a question ends mid thought ("and", "um"), how long he waits for the rest (default 5)
@@ -37,6 +39,7 @@ environment (systemd EnvironmentFile=/opt/duckomo/voice/.env):
 """
 
 import array
+import atexit
 import hmac
 import http.server
 import io
@@ -47,6 +50,7 @@ import queue
 import random
 import re
 import select
+import signal
 import socket
 import subprocess
 import sys
@@ -64,7 +68,83 @@ RATE = 16000
 FRAME_MS = 30
 FRAME_BYTES = RATE * FRAME_MS // 1000 * 2
 DEVICE = os.getenv("ROBOT_AUDIO", "plughw:aic3104")
-PLAYER = ["sudo", "-n", "/usr/bin/python3", "/home/wonderduck/wonderduck/scripts/audio-output.py", "-q", "-D", DEVICE]
+AUDIO_OUTPUT = "/home/wonderduck/wonderduck/scripts/audio-output.py"
+PLAYER = ["sudo", "-n", "/usr/bin/python3", AUDIO_OUTPUT, "-q", "-D", DEVICE]
+# Barge in: while he talks, his mic stays on through PulseAudio echo cancelling, which takes his own voice
+# out, so a person can cut in like in a real chat. Off unless BARGE_IN=1.
+BARGE = {"on": False, "interrupt": threading.Event(), "pcm": None}
+AMP = {"proc": None}
+EC_SOURCE, EC_SINK = "ec_mic", "ec_speaker"
+
+
+def setup_barge_in():
+    """Load PulseAudio echo cancelling for barge in, or make sure it is gone when barge in is off.
+
+    With it loaded PulseAudio holds his sound card, so plain ALSA recording would find it busy.
+    """
+    try:
+        modules = subprocess.run(["pactl", "list", "short", "modules"], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        if os.getenv("BARGE_IN", "0") == "1":
+            log("barge in off, PulseAudio not reachable:", e)
+        return
+    loaded = [line.split()[0] for line in modules.stdout.splitlines() if "source_name=" + EC_SOURCE in line]
+    if os.getenv("BARGE_IN", "0") != "1":
+        for module in loaded:  # left over from a barge in run: give the card back to ALSA
+            subprocess.run(["pactl", "unload-module", module], stderr=subprocess.DEVNULL, check=False)
+        return
+    if not loaded:
+        load = [
+            "pactl",
+            "load-module",
+            "module-echo-cancel",
+            "aec_method=webrtc",
+            "source_master=" + os.getenv("EC_SOURCE_MASTER", "alsa_input.platform-sound-audio.stereo-fallback"),
+            "sink_master=" + os.getenv("EC_SINK_MASTER", "alsa_output.platform-sound-audio.stereo-fallback"),
+            "source_name=" + EC_SOURCE,
+            "sink_name=" + EC_SINK,
+        ]
+        done = subprocess.run(load, capture_output=True, text=True, timeout=15)
+        if done.returncode != 0:
+            log("barge in off, echo cancelling did not load:", done.stderr.strip()[-200:])
+            return
+        module = done.stdout.strip()
+
+        def unload():
+            subprocess.run(["pactl", "unload-module", module], stderr=subprocess.DEVNULL, check=False)
+
+        atexit.register(unload)
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # systemctl stop still runs the unload
+    BARGE["on"] = True
+    log("barge in on: he keeps listening while he talks, through echo cancelling")
+
+
+def amp_on(seconds):
+    """Hold the speaker amp on: Hiwonder's allowed player plays silence to ALSA's null device meanwhile."""
+    command = ["sudo", "-n", "/usr/bin/python3", AUDIO_OUTPUT, "-q", "-D", "null", "-t", "raw"]
+    command += ["-f", "S16_LE", "-r", "8000", "-c", "1", "-d", str(max(1, int(seconds) + 1)), "/dev/zero"]
+    proc = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(float(os.getenv("AMP_WARMUP", "0.35")))
+    return proc
+
+
+def amp_off(proc):
+    if proc is None:
+        return
+    proc.terminate()
+    try:
+        proc.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+
+
+def wav_seconds(path):
+    try:
+        with wave.open(path, "rb") as w:
+            return w.getnframes() / float(w.getframerate())
+    except (OSError, EOFError, wave.Error):
+        return 5.0
+
 
 PERSONA = "\n".join(
     [
@@ -322,7 +402,7 @@ def learn_noise():
     """
     if os.path.exists(NOISE_PROFILE):
         os.remove(NOISE_PROFILE)
-    if os.getenv("NOISE_REDUCE", "0") != "1":
+    if os.getenv("NOISE_REDUCE", "0") != "1" or BARGE["on"]:
         return
     wav = "/tmp/duckomo_noise.wav"
     seconds = os.getenv("NOISE_SECONDS", "3")
@@ -361,8 +441,13 @@ class Ears:
 
     def start(self):
         if self.proc is None:
+            if BARGE["on"]:  # through echo cancelling, so his own voice is mostly taken out
+                command = ["parecord", "-d", EC_SOURCE, "--raw", "--format=s16le", f"--rate={RATE}", "--channels=1"]
+                command += ["--latency-msec=40"]
+            else:
+                command = ["arecord", "-q", "-D", DEVICE, "-f", "S16_LE", "-r", str(RATE), "-c", "1", "-t", "raw"]
             self.rec = subprocess.Popen(
-                ["arecord", "-q", "-D", DEVICE, "-f", "S16_LE", "-r", str(RATE), "-c", "1", "-t", "raw"],
+                command,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
             )
@@ -383,6 +468,11 @@ class Ears:
             else:
                 self.proc = self.rec
 
+    def pause(self):
+        """Stop listening while he talks, unless barge in keeps the mic on."""
+        if not BARGE["on"]:
+            self.stop()
+
     def stop(self):
         for p in {self.proc, self.rec} - {None}:
             p.kill()
@@ -393,8 +483,12 @@ class Ears:
         ordered = sorted(self.levels)
         return ordered[len(ordered) // 5] if ordered else 200.0
 
-    def phrase(self, timeout=None):
-        """Wait for speech, return its PCM when the speaker pauses; None on timeout."""
+    def phrase(self, timeout=None, until=None, on_start=None, factor=1.8):
+        """Wait for speech, return its PCM when the speaker pauses; None on timeout.
+
+        until() returning True before anyone speaks also gives None; on_start() runs the moment speech
+        starts (barge in uses both, with a higher factor so his leftover echo does not count).
+        """
         self.start()
         started, voiced, silent, pre, streak, near, told = time.time(), [], 0, [], 0, 0, 0.0
         while True:
@@ -417,7 +511,7 @@ class Ears:
                 # across the room is never locked out for long.
                 if self.empty and time.time() - self.empty_at > 30:
                     self.empty = 0
-                start = max(float(os.getenv("EARS_MIN", "120")), floor * 1.8) * (1 + 0.25 * min(self.empty, 2))
+                start = max(float(os.getenv("EARS_MIN", "120")), floor * factor) * (1 + 0.25 * min(self.empty, 2))
                 streak = streak + 1 if level > start else 0
                 # A sound clearly above the room but too quiet to count is logged, so range can be tuned.
                 near = near + 1 if floor * 1.3 < level <= start else 0
@@ -426,7 +520,9 @@ class Ears:
                     told = time.time()
                 if streak >= 2:
                     voiced, silent = pre[:], 0
-                elif timeout and time.time() - started > timeout:
+                    if on_start:
+                        on_start()
+                elif (timeout and time.time() - started > timeout) or (until and until()):
                     return None
                 continue
             voiced.append(frame)
@@ -748,7 +844,7 @@ def hear_the_rest(ears, question):
         log("waiting for the rest of:", question)
         ears.start()
         pcm = ears.phrase(timeout=float(os.getenv("MORE_SECONDS", "5")))
-        ears.stop()
+        ears.pause()
         more = transcribe(pcm) if pcm else ""
         if not more:
             break
@@ -1473,6 +1569,8 @@ def speak(text, style="friendly", stream=None, box=None):
 
         def make():
             for i, sentence in enumerate(sentences):
+                if BARGE["interrupt"].is_set():
+                    break
                 sentence = re.sub(r"\s*\[[^\]]{1,20}\]\s*", " ", sentence).strip()
                 if not sentence:
                     continue
@@ -1491,7 +1589,7 @@ def speak(text, style="friendly", stream=None, box=None):
                     if i == 0:
                         log("neural voice failed, using espeak:", e)
                     espeak_to(sentence, tmp, out)
-                ready.put(out)
+                ready.put((out, sentence))
             ready.put(None)
 
         def make_safely():
@@ -1502,12 +1600,26 @@ def speak(text, style="friendly", stream=None, box=None):
                 ready.put(None)
 
         threading.Thread(target=make_safely, daemon=True).start()
-        while True:
-            out = ready.get()
-            if out is None:
-                break
-            play(out)
-            time.sleep(float(os.getenv("SENTENCE_GAP", "0.12")))  # a breath between sentences
+        if BARGE["on"] and AMP["proc"] is None:  # one amp hold for the whole answer, not one per sentence
+            AMP["proc"] = amp_on(60)
+            own_amp = True
+        else:
+            own_amp = False
+        try:
+            while True:
+                item = ready.get()
+                if item is None or BARGE["interrupt"].is_set():
+                    break
+                out, sentence = item
+                play(out)
+                if box is not None and not BARGE["interrupt"].is_set():
+                    box.setdefault("played", []).append(sentence)
+                time.sleep(float(os.getenv("SENTENCE_GAP", "0.12")))  # a breath between sentences
+        finally:
+            LAST["at"] = time.time()  # when he stopped talking, for the own echo check
+            if own_amp:
+                amp_off(AMP["proc"])
+                AMP["proc"] = None
 
 
 def espeak_to(text, tmp, out):
@@ -1581,6 +1693,9 @@ def play(out):
     if BEAK["on"]:
         threading.Thread(target=move_beak, args=(out, done), daemon=True).start()
     try:
+        if BARGE["on"]:
+            play_through_echo_cancel(out)
+            return
         for _ in range(3):
             if subprocess.run(["pasuspender", "--"] + PLAYER + [out], stderr=subprocess.DEVNULL).returncode == 0:
                 return
@@ -1590,6 +1705,35 @@ def play(out):
         log("could not play on the speaker")
     finally:
         done.set()
+
+
+def play_through_echo_cancel(out):
+    """Barge in: play as this user into the echo cancelling sink, so the mic can take his voice out.
+
+    Stops at once when someone cuts in. The amp is held by the answer, or here for a single sound.
+    """
+    amp = amp_on(wav_seconds(out)) if AMP["proc"] is None else None
+    try:
+        player = subprocess.Popen(["paplay", "--device=" + EC_SINK, out], stderr=subprocess.DEVNULL)
+        while player.poll() is None:
+            if BARGE["interrupt"].is_set():
+                player.kill()
+                break
+            time.sleep(0.02)
+        player.wait()
+        if player.returncode not in (0, -9):
+            log("could not play through echo cancelling, code", player.returncode)
+    except OSError as e:
+        log("could not play through echo cancelling:", e)
+    finally:
+        amp_off(amp)
+
+
+def own_echo(heard, said):
+    """True when what the mic heard is mostly his own words coming back, not a person."""
+    words = {w for w in re.findall(r"[a-z']+", heard.lower()) if len(w) > 2}
+    mine = set(re.findall(r"[a-z']+", said.lower()))
+    return bool(words) and len(words & mine) / len(words) >= 0.6
 
 
 # ---------------------------------------------------------------- main loop
@@ -1744,7 +1888,40 @@ def start_phone_page():
     return True
 
 
-def answer_out_loud(question, history, thinking, last_sound, t_stt):
+def start_barge_watch(ears):
+    """While he talks, listen for someone cutting in; returns what finish_barge_watch needs."""
+    BARGE["interrupt"].clear()
+    BARGE["pcm"] = None
+    if not BARGE["on"]:
+        return None
+    done, result = threading.Event(), {}
+
+    def cut_in():
+        log("barge in: someone started talking, he stops")
+        BARGE["interrupt"].set()
+
+    def watch():
+        try:
+            result["pcm"] = ears.phrase(
+                until=done.is_set, on_start=cut_in, factor=float(os.getenv("BARGE_FACTOR", "3.0"))
+            )
+        except Exception as e:  # the mic hiccup must never stop his answer
+            log("barge watch stopped:", e)
+
+    thread = threading.Thread(target=watch, daemon=True)
+    thread.start()
+    return done, thread, result
+
+
+def finish_barge_watch(done, thread, result):
+    """He finished or was cut off: wait for the person's words and keep them for the main loop."""
+    done.set()
+    thread.join(timeout=float(os.getenv("QUESTION_SECONDS", "30")) + 5)
+    if BARGE["interrupt"].is_set() and result.get("pcm"):
+        BARGE["pcm"] = result["pcm"]
+
+
+def answer_out_loud(question, history, thinking, last_sound, t_stt, ears=None):
     """Ask his brain and speak the answer. Returns the thinking sound used.
 
     With STREAM_ANSWERS on (default) he says a quick "Mm-hm" or "Hmm..." at once and starts speaking the
@@ -1767,7 +1944,8 @@ def answer_out_loud(question, history, thinking, last_sound, t_stt):
 
         threading.Thread(target=pump, daemon=True).start()
         last_sound = acknowledge(thinking, last_sound)
-        box = {"style": "friendly", "spoken": [], "more": False, "first": None}
+        box = {"style": "friendly", "spoken": [], "more": False, "first": None, "played": []}
+        watcher = start_barge_watch(ears) if ears is not None else None
 
         def from_queue():
             while True:
@@ -1785,9 +1963,19 @@ def answer_out_loud(question, history, thinking, last_sound, t_stt):
             speak(None, stream=speakable(from_queue(), box, extra), box=box)
         except Exception as e:
             log("streaming failed:", e)
-        if box["more"]:
+        if box["more"] and not BARGE["interrupt"].is_set():
             speak("Want to hear more?", box.get("style", "friendly"))
             box["spoken"].append("Want to hear more?")
+        if watcher is not None:
+            finish_barge_watch(*watcher)
+        if BARGE["interrupt"].is_set():
+            said = " ".join(box["played"])
+            answer = (said + " ...").strip() if said else "..."
+            history.append({"role": "assistant", "content": answer + " (I was cut off here)"})
+            DIARY.write("said", answer)
+            log("answer (cut off):", answer)
+            BARGE["interrupt"].clear()
+            return last_sound
         if not box["spoken"]:  # nothing came through: answer the old way
             log("no streamed answer, asking again without streaming")
             answer = trim(think(history) or "[friendly] Hmm, I got a bit tangled up. Can you ask me again?", extra)
@@ -1835,6 +2023,7 @@ def main():
     for name in ("AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_API_KEY"):
         if not os.getenv(name):
             sys.exit(f"missing {name} in the environment")
+    setup_barge_in()
     learn_noise()  # before he listens or talks, while the room holds only his own fan
     ears, history, answered_at = Ears(), [], 0.0
     follow_up = float(os.getenv("FOLLOW_UP_SECONDS", "45"))
@@ -1846,14 +2035,18 @@ def main():
     speak("[cheerful] Quack! I am awake and listening.")
     while True:
         try:
-            pcm = ears.phrase(timeout=1.0) if phone else ears.phrase()
+            cut_in, BARGE["pcm"] = BARGE["pcm"], None
+            if cut_in:  # someone talked over his answer: that is the next thing said to him
+                pcm, answered_at = cut_in, time.time()
+            else:
+                pcm = ears.phrase(timeout=1.0) if phone else ears.phrase()
             if pcm is None:  # nobody spoke: anything from the phone page?
                 try:
                     question = PHONE_QUEUE.get_nowait()
                 except queue.Empty:
                     continue
                 log("phone:", question)
-                ears.stop()
+                ears.pause()
                 t_stt = 0.0
                 question = split_wake(question) or question
                 if body_command(question):
@@ -1862,7 +2055,7 @@ def main():
                 if diary_command(question, history):
                     answered_at = time.time()
                     continue
-                last_sound = answer_out_loud(question, history, thinking, last_sound, t_stt)
+                last_sound = answer_out_loud(question, history, thinking, last_sound, t_stt, ears)
                 answered_at = time.time()
                 continue
             t0 = time.time()
@@ -1877,6 +2070,9 @@ def main():
                 ears.empty_at = time.time()
                 continue
             ears.empty = 0
+            if BARGE["on"] and time.time() - LAST["at"] < 5 and own_echo(heard, LAST["said"]):
+                log("heard:", heard, "| his own voice, ignored")
+                continue
             question = split_wake(heard)
             if in_chat and time.time() - answered_at >= follow_up:
                 log("conversation ended (quiet), say his name to start again")
@@ -1887,7 +2083,7 @@ def main():
                 if is_dismiss(heard):
                     log("heard:", heard, "| conversation ended")
                     answered_at, in_chat = 0.0, False
-                    ears.stop()
+                    ears.pause()
                     speak(random.choice(GOODBYES))
                     continue
                 if len(re.findall(r"\w+", heard)) > 1 or re.sub(r"[^a-z]", "", heard.lower()) in SHORT_REPLIES:
@@ -1895,7 +2091,7 @@ def main():
             log("heard:", heard, "| wake" if question is not None else "")
             if question is None:
                 continue
-            ears.stop()  # never listen to himself
+            ears.pause()  # never listen to himself
             if not question:
                 speak("Yes?")
                 ears.start()
@@ -1904,7 +2100,7 @@ def main():
                 after = split_wake(question) if question else None
                 if after:  # "Neema, stand up" again after "Yes?": drop the name
                     question = after
-                ears.stop()
+                ears.pause()
                 if not question:
                     continue
                 log("question:", question)
@@ -1917,7 +2113,7 @@ def main():
             if diary_command(question, history):
                 answered_at = time.time()
                 continue
-            last_sound = answer_out_loud(question, history, thinking, last_sound, t_stt)
+            last_sound = answer_out_loud(question, history, thinking, last_sound, t_stt, ears)
             answered_at = time.time()
             if not in_chat:
                 log(f"conversation mode: no wake word needed for {follow_up:.0f}s after each answer")
