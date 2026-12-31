@@ -20,7 +20,7 @@ environment (systemd EnvironmentFile=/opt/duckomo/voice/.env):
   VOICE_ENGINE         neural (default) or espeak
   FOLLOW_UP_SECONDS    conversation mode: how long after he answers you can talk with no wake word (default 45)
   BARGE_IN             1 lets you cut in while he talks: mic and speaker go through PulseAudio echo cancelling
-                       (default 0). BARGE_MIN (250), BARGE_FACTOR (4.0) and BARGE_MS (300) set how loud and long
+                       (default 0). BARGE_MIN (60), BARGE_FACTOR (1.5) and BARGE_MS (300) set how loud and long
   END_SILENCE_MS       pause that ends a question (default 900; "and", "the" and other unfinished endings wait longer)
   QUESTION_SECONDS     longest single clip (default 30)
   MORE_SECONDS         if a question ends mid thought ("and", "um"), how long he waits for the rest (default 5)
@@ -1765,6 +1765,12 @@ def play_through_echo_cancel(out):
         amp_off(amp)
 
 
+def new_words(heard, said):
+    """Words in what the mic heard that he is not saying himself: a person mixed in with his own echo."""
+    mine = set(re.findall(r"[a-z']+", said.lower()))
+    return [w for w in re.findall(r"[a-z']+", heard.lower()) if len(w) > 2 and w not in mine]
+
+
 def own_echo(heard, said):
     """True when what the mic heard is mostly his own words coming back, not a person."""
     words = {w for w in re.findall(r"[a-z']+", heard.lower()) if len(w) > 2}
@@ -1946,7 +1952,7 @@ def start_barge_watch(ears):
         if len(voiced) < check_frames:
             return False
         heard = transcribe(b"".join(voiced))
-        if not heard or own_echo(heard, LAST["said"]):
+        if not heard or len(new_words(heard, LAST["said"])) < int(os.getenv("BARGE_NEW_WORDS", "2")):
             log("barge in: only his own voice" + (f" ({heard!r})" if heard else "") + ", he keeps talking")
             return True  # end this listen; the watcher starts a new one
         log("barge in: someone talked over him:", repr(heard), "| he stops")
@@ -1960,8 +1966,8 @@ def start_barge_watch(ears):
                 pcm = ears.phrase(
                     until=done.is_set,
                     on_start=maybe,
-                    factor=float(os.getenv("BARGE_FACTOR", "4.0")),
-                    least=float(os.getenv("BARGE_MIN", "250")),
+                    factor=float(os.getenv("BARGE_FACTOR", "1.5")),
+                    least=float(os.getenv("BARGE_MIN", "60")),
                     frames=max(2, int(os.getenv("BARGE_MS", "300")) // FRAME_MS),
                     armed=armed,
                     on_voiced=person,

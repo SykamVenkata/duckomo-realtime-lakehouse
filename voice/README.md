@@ -120,7 +120,7 @@ his onboard mic -> voice detector -> Azure AI Speech (speech to text) -> wake wo
   then go through PulseAudio echo cancelling, which takes most of his own voice out of what the mic hears, so when you
   start talking he stops mid sentence and answers what you said. Speak at a normal volume close to him. He only listens for a cut in while a
   sentence is playing, after its first 0.6 s, and you must talk for 0.3 s. The log shows the level at each cut in;
-  if he stops for no reason, raise `BARGE_MIN` (default 250), and if he does not notice you, lower it. Remove the line to go back.
+  if he stops for no reason, raise `BARGE_MIN` (default 60), and if he does not notice you, lower it. Remove the line to go back.
 * **Phone page:** set `PHONE_PIN` (4 or more characters) in the .env and he serves a page on your home WiFi at
   `http://<his WiFi address>:8090/?pin=<PHONE_PIN>` (`PHONE_PORT` changes the port). Type a question, or tap the mic
   on the phone keyboard and speak, and he answers out loud from his own speaker. Buttons send the voice commands
