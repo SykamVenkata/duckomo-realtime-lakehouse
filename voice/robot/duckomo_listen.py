@@ -20,7 +20,7 @@ environment (systemd EnvironmentFile=/opt/duckomo/voice/.env):
   VOICE_ENGINE         neural (default) or espeak
   FOLLOW_UP_SECONDS    conversation mode: how long after he answers you can talk with no wake word (default 45)
   BARGE_IN             1 lets you cut in while he talks: mic and speaker go through PulseAudio echo cancelling
-                       (default 0). BARGE_FACTOR (default 3.0) sets how much louder than the room you must be
+                       (default 0). BARGE_MIN (250), BARGE_FACTOR (4.0) and BARGE_MS (300) set how loud and long
   END_SILENCE_MS       pause that ends a question (default 900; "and", "the" and other unfinished endings wait longer)
   QUESTION_SECONDS     longest single clip (default 30)
   MORE_SECONDS         if a question ends mid thought ("and", "um"), how long he waits for the rest (default 5)
@@ -73,7 +73,7 @@ AUDIO_OUTPUT = "/home/wonderduck/wonderduck/scripts/audio-output.py"
 PLAYER = ["sudo", "-n", "/usr/bin/python3", AUDIO_OUTPUT, "-q", "-D", DEVICE]
 # Barge in: while he talks, his mic stays on through PulseAudio echo cancelling, which takes his own voice
 # out, so a person can cut in like in a real chat. Off unless BARGE_IN=1.
-BARGE = {"on": False, "interrupt": threading.Event(), "pcm": None}
+BARGE = {"on": False, "interrupt": threading.Event(), "pcm": None, "playing_since": 0.0, "playing": False}
 AMP = {"proc": None}
 EC_SOURCE, EC_SINK = "ec_mic", "ec_speaker"
 
@@ -505,7 +505,7 @@ class Ears:
         ordered = sorted(self.levels)
         return ordered[len(ordered) // 5] if ordered else 200.0
 
-    def phrase(self, timeout=None, until=None, on_start=None, factor=1.8):
+    def phrase(self, timeout=None, until=None, on_start=None, factor=1.8, least=None, frames=2, armed=None):
         """Wait for speech, return its PCM when the speaker pauses; None on timeout.
 
         until() returning True before anyone speaks also gives None; on_start() runs the moment speech
@@ -533,17 +533,18 @@ class Ears:
                 # across the room is never locked out for long.
                 if self.empty and time.time() - self.empty_at > 30:
                     self.empty = 0
-                start = max(float(os.getenv("EARS_MIN", "120")), floor * factor) * (1 + 0.25 * min(self.empty, 2))
-                streak = streak + 1 if level > start else 0
+                least_level = float(os.getenv("EARS_MIN", "120")) if least is None else least
+                start = max(least_level, floor * factor) * (1 + 0.25 * min(self.empty, 2))
+                streak = streak + 1 if level > start and (armed is None or armed()) else 0
                 # A sound clearly above the room but too quiet to count is logged, so range can be tuned.
                 near = near + 1 if floor * 1.3 < level <= start else 0
                 if near == 4 and time.time() - told > 15:
                     log(f"quiet sound: level {level:.0f}, needs {start:.0f} (room {floor:.0f})")
                     told = time.time()
-                if streak >= 2:
+                if streak >= frames:
                     voiced, silent = pre[:], 0
                     if on_start:
-                        on_start()
+                        on_start(level, start, floor)
                 elif (timeout and time.time() - started > timeout) or (until and until()):
                     return None
                 continue
@@ -1737,6 +1738,7 @@ def play_through_echo_cancel(out):
     amp = amp_on(wav_seconds(out)) if AMP["proc"] is None else None
     try:
         player = subprocess.Popen(["paplay", "--device=" + EC_SINK, out], stderr=subprocess.DEVNULL)
+        BARGE["playing"], BARGE["playing_since"] = True, time.time()
         while player.poll() is None:
             if BARGE["interrupt"].is_set():
                 player.kill()
@@ -1748,6 +1750,7 @@ def play_through_echo_cancel(out):
     except OSError as e:
         log("could not play through echo cancelling:", e)
     finally:
+        BARGE["playing"] = False
         amp_off(amp)
 
 
@@ -1918,14 +1921,24 @@ def start_barge_watch(ears):
         return None
     done, result = threading.Event(), {}
 
-    def cut_in():
-        log("barge in: someone started talking, he stops")
+    def cut_in(level, start, floor):
+        log(f"barge in: someone started talking, he stops (level {level:.0f}, needs {start:.0f}, room {floor:.0f})")
         BARGE["interrupt"].set()
+
+    grace = float(os.getenv("BARGE_GRACE", "0.6"))
+
+    def armed():  # only while a sentence plays, after its first moments (amp click, echo canceller settling)
+        return BARGE["playing"] and time.time() - BARGE["playing_since"] > grace
 
     def watch():
         try:
             result["pcm"] = ears.phrase(
-                until=done.is_set, on_start=cut_in, factor=float(os.getenv("BARGE_FACTOR", "3.0"))
+                until=done.is_set,
+                on_start=cut_in,
+                factor=float(os.getenv("BARGE_FACTOR", "4.0")),
+                least=float(os.getenv("BARGE_MIN", "250")),
+                frames=max(2, int(os.getenv("BARGE_MS", "300")) // FRAME_MS),
+                armed=armed,
             )
         except Exception as e:  # the mic hiccup must never stop his answer
             log("barge watch stopped:", e)
