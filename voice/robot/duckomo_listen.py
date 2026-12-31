@@ -18,16 +18,18 @@ environment (systemd EnvironmentFile=/opt/duckomo/voice/.env):
   BEAK, BEAK_MAX, BEAK_DELAY   beak moves while he talks (1, opens up to 0.7, starts 0.35 s in)
   EARS_MIN             quietest sound level that can start a clip (default 120; lower hears further)
   VOICE_ENGINE         neural (default) or espeak
-  FOLLOW_UP_SECONDS    how long after an answer a question needs no wake word (default 20)
+  FOLLOW_UP_SECONDS    conversation mode: how long after he answers you can talk with no wake word (default 45)
   END_SILENCE_MS       pause that ends a question (default 1500, so people can stop to think mid question)
   QUESTION_SECONDS     longest single clip (default 30)
   MORE_SECONDS         if a question ends mid thought ("and", "um"), how long he waits for the rest (default 5)
   DIARY_PATH           his diary of what people ask him and what he says (default ~/.duckomo/diary.jsonl);
                        DIARY=0 turns it off. DIARY_RECENT and DIARY_MATCHES: lines he reads back (30 and 8)
   VOICE_COMMANDS       1 (default) lets spoken commands move him (sit, stand, look, nod, kick...); 0 turns them off
-  NOISE_REDUCE, NOISE_AMOUNT, NOISE_SECONDS   learns his fan noise for 3 s at start up and subtracts it (1, 0.2, 3)
+  NOISE_REDUCE, NOISE_AMOUNT, NOISE_SECONDS   subtract his learned fan noise (default off: 0, 0.2, 3)
   PHONE_PIN            set it (4+ characters) to turn on the phone page: http://<his WiFi address>:PHONE_PORT/?pin=...
   PHONE_PORT           port of the phone page (default 8090)
+  STREAM_ANSWERS       1 (default): he starts talking at the brain's first sentence; 0 waits for the whole answer
+  THINKING_CHANCE      how often he says a quick "Mm-hm" or "Hmm..." before answering (default 0.85)
   REPHRASE_WORDS       questions this long or longer get summed up in one sentence before the answer (default 25)
   WEB_SEARCH           1 (default) lets the brain search the web for current answers; 0 turns it off
   DUCK_CITY, DUCK_REGION, DUCK_COUNTRY, DUCK_TIMEZONE   his home, for local answers (optional)
@@ -160,7 +162,68 @@ NOT_WAKE = {"become", "became", "becomes", "batman", "decimal", "document", "dog
 # Said during a follow up window, these end the conversation instead of getting an answer.
 # One word follow ups he answers; any other lone word ("Home.", "Call.") is usually noise misheard.
 SHORT_REPLIES = {"yes", "yeah", "yep", "no", "nope", "sure", "ok", "okay", "please", "why", "how", "really", "what"}
-DISMISS = {"not now", "stop", "never mind", "nevermind", "thanks", "thank you", "bye", "goodbye", "that's all"}
+DISMISS = {
+    "not now",
+    "stop",
+    "never mind",
+    "nevermind",
+    "thanks",
+    "thank you",
+    "bye",
+    "goodbye",
+    "bye bye",
+    "that's all",
+    "that's it",
+    "see you",
+    "good night",
+    "see you later",
+    "thanks duckomo",
+    "thank you duckomo",
+}
+DISMISS_WORDS = {
+    "thanks",
+    "thank",
+    "you",
+    "bye",
+    "goodbye",
+    "ok",
+    "okay",
+    "duckomo",
+    "neema",
+    "buddy",
+    "see",
+    "later",
+    "good",
+    "night",
+    "that's",
+    "all",
+    "it",
+    "for",
+    "now",
+    "not",
+    "never",
+    "mind",
+    "nevermind",
+    "so",
+    "much",
+}
+
+
+def is_dismiss(heard):
+    """True for "Thanks, bye.", "thank you so much" or "bye Neema": only goodbye words, with a thanks or bye."""
+    words = re.sub(r"[^a-z' ]", " ", heard.lower()).split()
+    if " ".join(words) in DISMISS:
+        return True
+    goodbye = {"thanks", "thank", "bye", "goodbye", "night", "later", "that's"}
+    return bool(words) and len(words) <= 6 and set(words) <= DISMISS_WORDS and bool(goodbye & set(words))
+
+
+# What he says when someone ends the chat, so it feels like a real goodbye.
+GOODBYES = [
+    "[cheerful] Okay! Say my name anytime.",
+    "[friendly] Bye bye! Quack!",
+    "[cheerful] Anytime! I will be right here.",
+]
 FILLERS = {"hey", "hi", "hello", "okay", "ok", "oh", "so", "good", "morning", "wake", "up"}
 
 
@@ -250,17 +313,23 @@ def learn_noise():
     """Record a few quiet seconds of his own fan and hum, so sox noisered can take them out of every clip.
 
     The head fan is a steady noise, which is exactly what noise reduction removes well, so quieter
-    and further voices stand out. NOISE_REDUCE=0 turns it off.
+    and further voices stand out. Off by default; NOISE_REDUCE=1 turns it on (he heard better without it).
     """
     if os.path.exists(NOISE_PROFILE):
         os.remove(NOISE_PROFILE)
-    if os.getenv("NOISE_REDUCE", "1") != "1":
+    if os.getenv("NOISE_REDUCE", "0") != "1":
         return
     wav = "/tmp/duckomo_noise.wav"
     seconds = os.getenv("NOISE_SECONDS", "3")
     record = ["arecord", "-q", "-D", DEVICE, "-f", "S16_LE", "-r", str(RATE), "-c", "1", "-d", seconds, wav]
     try:
-        if subprocess.run(record, stderr=subprocess.DEVNULL, timeout=15).returncode == 0:
+        for _ in range(3):  # right after a restart the old process may still hold the mic for a moment
+            done = subprocess.run(record, stderr=subprocess.PIPE, timeout=15)
+            if done.returncode == 0:
+                break
+            log("noise recording failed, trying again:", done.stderr.decode("utf-8", "replace").strip()[:120])
+            time.sleep(1.5)
+        if done.returncode == 0:
             subprocess.run(["sox", "-q", wav, "-n", "noiseprof", NOISE_PROFILE], stderr=subprocess.DEVNULL, timeout=15)
     except (OSError, subprocess.TimeoutExpired) as e:
         log("noise not learned:", e)
@@ -513,8 +582,6 @@ CURRENT = re.compile(
     r"election|released?)\b",
     re.IGNORECASE,
 )
-
-
 ABOUT_HIM = re.compile(
     r"\b(talk|talked|talking|spoke|speak|chat|chatted|met|meet) (to|with)\b"
     r"|\b(have|did) you (done|do|learn|learned|learnt|been|seen|heard|remember|remembered|made|built)\b"
@@ -534,7 +601,7 @@ def needs_search(history):
         return False  # "can you hear me now" is about his ears, not the news
     if ABOUT_HIM.search(last):
         return False  # "did you talk to anyone today" is about him, not the news
-    if BODY_QUESTION.search(last):
+    if body_question(last):
         return False  # "how is your battery now" is read from his own sensors
     # "Yes" after "Want to hear more?" must look it up again, not make the rest up.
     said = [m["content"] for m in history if m.get("role") == "assistant"]
@@ -547,8 +614,8 @@ def needs_search(history):
     return bool(CURRENT.search(last)) and not CLOCK.search(last)
 
 
-def think(history):
-    """Ask his brain. With WEB_SEARCH on, it may search the web (Azure OpenAI web_search tool) first."""
+def brain_request(history):
+    """Everything his brain needs for one answer: endpoint, headers, model and the instructions."""
     endpoint = os.environ["AZURE_OPENAI_ENDPOINT"].rstrip("/")
     model = os.getenv("AZURE_OPENAI_DEPLOYMENT", "duckomo-brain")
     headers = {"api-key": os.environ["AZURE_OPENAI_API_KEY"], "Content-Type": "application/json"}
@@ -557,7 +624,7 @@ def think(history):
     if re.search("[\u0c00-\u0c7f]", last):
         instructions += "\nThe question is in Telugu: answer only in Telugu, written in Telugu script."
     instructions += DIARY.recall(last)
-    if BODY_QUESTION.search(last):
+    if body_question(last):
         status = body_status()
         log("body status:", (status or "unreadable").replace("\n", "; "))
         instructions += (
@@ -566,22 +633,38 @@ def think(history):
             if status
             else "\nYou tried to read your own sensors just now but could not; say so if asked about your body."
         )
+    else:
+        instructions += (
+            "\nAny battery, temperature or motor numbers earlier in this chat are old readings. Never repeat them as "
+            "if they were current; if asked about your body, say you will check and ask them to ask again."
+        )
     if is_long(last):
         instructions += (
             "\nThis question is long. Start your spoken answer, right after the feeling tag, with one short "
             'sentence that sums up the whole question in your own words, like "So you want to know ...", '
             "then answer it."
         )
+    return endpoint, model, headers, instructions
+
+
+def web_tool():
+    tool = {"type": "web_search"}
+    if os.getenv("DUCK_CITY"):
+        tool["user_location"] = {
+            "type": "approximate",
+            "city": os.getenv("DUCK_CITY"),
+            "region": os.getenv("DUCK_REGION", ""),
+            "country": os.getenv("DUCK_COUNTRY", "US"),
+            "timezone": os.getenv("DUCK_TIMEZONE", "America/Chicago"),
+        }
+    return tool
+
+
+def think(history):
+    """Ask his brain. With WEB_SEARCH on, it may search the web (Azure OpenAI web_search tool) first."""
+    endpoint, model, headers, instructions = brain_request(history)
     if WEB["on"]:
-        tool = {"type": "web_search"}
-        if os.getenv("DUCK_CITY"):
-            tool["user_location"] = {
-                "type": "approximate",
-                "city": os.getenv("DUCK_CITY"),
-                "region": os.getenv("DUCK_REGION", ""),
-                "country": os.getenv("DUCK_COUNTRY", "US"),
-                "timezone": os.getenv("DUCK_TIMEZONE", "America/Chicago"),
-            }
+        tool = web_tool()
         body = {
             "model": model,
             "instructions": instructions,
@@ -890,9 +973,16 @@ JOINT_NAMES = [  # joint order on the wire, as in the simulator and the data con
 BODY_QUESTION = re.compile(
     r"\b(battery|charge|charged|charging|power|volt|voltage|energy|hot|warm|cool|temperature|temp|heat|"
     r"motor|motors|servo|servos|joint|joints|knee|ankle|hip|leg|legs|fallen|fall|standing|sitting|posture|"
-    r"tired|body|healthy|health|feel physically|how are your)\b",
+    r"tired|body|healthy|health|feel physically|how are your|degrees|degree|celsius|fahrenheit|fever|"
+    r"overheat|overheating|feel (?:hard|hut|hat|hurt)|feeling (?:hard|hut|hat|hurt))\b",
     re.IGNORECASE,
 )
+OUTSIDE = re.compile(r"\b(weather|outside|forecast|rain|raining|snow|sunny|humid|city|tomorrow|in [A-Z][a-z]+)\b")
+
+
+def body_question(text):
+    """About his own body, not the weather: "is it 80 degrees in Dallas?" still goes to the web."""
+    return bool(BODY_QUESTION.search(text)) and not OUTSIDE.search(text)
 
 
 def body_status():
@@ -961,7 +1051,7 @@ def move(text, todo):
         else:  # resting, limp or unknown: power up and let the policy bring him up
             todo.append(lambda: robot_call("robot.enable", {"on": True}))
         return "[excited] Standing up!"
-    if is_(r"sit down|sit|take a seat|have a seat"):
+    if is_(r"sit down|sit|take a seat|have a seat|get down|sit please|sitting down"):
         policy, limp = posture()
         log("posture:", policy, "limp" if limp else "")
         if policy == "sit" and not limp:
@@ -996,7 +1086,7 @@ def move(text, todo):
         return "[hopeful] I have not learned to roll yet. Want to see a kick instead?"
     walk = is_(
         r"(walk|go|move|come) (forward|ahead|straight|back|backward|backwards)"
-        r"|(turn|spin) (left|right|around)|(step|walk|move) (left|right)|come here"
+        r"|(turn|spin) (left|right|around|drive)|(step|walk|move) (left|right)|come here"
     )
     if walk:
         return walk_by_voice(walk.group(0), todo)
@@ -1017,11 +1107,13 @@ WALK = {  # what each phrase drives: forward m/s, left m/s, turn rad/s (left pos
 
 def walk_by_voice(phrase, todo):
     """Drive robot.move for a few seconds, then stop. Speeds stay slow (WALK_SCALE scales them)."""
+    phrase = re.sub(r"[^a-z ]", " ", phrase.lower())  # "turn left." without his name keeps the full stop
+    phrase = re.sub(r"^(?:please |can you |could you |hey )+", "", " ".join(phrase.split()))
     words = phrase.split()
-    if phrase == "come here":
+    if phrase.endswith("come here"):
         kind = "come here"
     elif words[0] in ("turn", "spin"):
-        kind = "turn " + words[-1]
+        kind = "turn " + ("right" if words[-1] == "drive" else words[-1])  # "turn drive" is a misheard "turn right"
     elif words[-1] in ("left", "right"):
         kind = "step " + words[-1]
     elif words[-1].startswith("back"):
@@ -1126,6 +1218,123 @@ def diary_command(question, history):
     return False
 
 
+def sse_events(url, headers, body, timeout=30):
+    """POST with stream on and yield each server sent event's JSON data."""
+    req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), headers=headers, method="POST")
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        for raw in r:
+            line = raw.decode("utf-8", "replace").strip()
+            if not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if data == "[DONE]":
+                return
+            try:
+                yield json.loads(data)
+            except ValueError:
+                continue
+
+
+def think_stream(history):
+    """His brain's answer as it is written, piece by piece, so he can start talking at the first sentence."""
+    endpoint, model, headers, instructions = brain_request(history)
+    if WEB["on"]:
+        body = {
+            "model": model,
+            "instructions": instructions,
+            "input": history[-8:],
+            "tools": [web_tool()],
+            "max_output_tokens": 800,
+            "tool_choice": "required" if needs_search(history) else "auto",
+            "stream": True,
+        }
+        try:
+            searches = 0
+            for event in sse_events(endpoint + "/openai/v1/responses", headers, body):
+                kind = event.get("type", "")
+                if kind == "response.output_text.delta":
+                    yield event.get("delta", "")
+                elif kind == "response.web_search_call.completed":
+                    searches += 1
+                elif kind in ("response.failed", "error"):
+                    raise OSError(f"brain stream failed: {str(event)[:200]}")
+            if searches:
+                log(f"web search: {searches}")
+            return
+        except urllib.error.HTTPError as e:
+            detail = e.read()[:300].decode("utf-8", "replace")
+            log("web search unavailable, answering without it:", e.code, detail)
+            WEB["on"] = False
+    body = {
+        "model": model,
+        "messages": [{"role": "system", "content": instructions}] + history[-8:],
+        "max_completion_tokens": 600,
+        "stream": True,
+    }
+    for event in sse_events(endpoint + "/openai/v1/chat/completions", headers, body):
+        for choice in event.get("choices", []):
+            yield (choice.get("delta") or {}).get("content") or ""
+
+
+def speakable(pieces, box, extra=0):
+    """Turn the brain's stream into clean spoken sentences, as soon as each one is complete.
+
+    Hidden <think> working is skipped, the leading [feeling] tag sets box["style"], and after about
+    ANSWER_WORDS words he stops and offers more, like trim() does for a finished answer.
+    """
+    limit = int(os.getenv("ANSWER_WORDS", "30")) + extra
+    buffer, words, tagged = "", 0, False
+
+    def ready(final):
+        nonlocal buffer, tagged
+        text = re.sub(r"<think>.*?</think>", "", buffer, flags=re.DOTALL)
+        if "<think>" in text and not final:
+            return []  # still inside his hidden working
+        text = re.sub(r"<think>.*", "", text, flags=re.DOTALL)
+        if not tagged:
+            stripped = text.lstrip()
+            if stripped.startswith("[") and "]" not in stripped[:22] and not final:
+                return []  # the feeling tag is still arriving
+            tag = re.match(r"\s*\[([^\]]{1,20})\]\s*", text)
+            if tag:
+                if tag.group(1).strip().lower() in STYLES:
+                    box["style"] = tag.group(1).strip().lower()
+                text = text[tag.end() :]
+            tagged = bool(stripped)
+        if final:
+            done, buffer = split_sentences(text), ""
+        else:
+            ends = [m.end() for m in re.finditer(r"[.!?]+[\"')\]]*\s+", text)]
+            if not ends:
+                buffer = text
+                return []
+            done = split_sentences(text[: ends[-1]])
+            rest = text[ends[-1] :]
+            if done and ABBREVIATION.search(done[-1]):  # "the U.S." may go on: wait for the next words
+                tail = done.pop()
+                at = text.rfind(tail, 0, ends[-1])
+                rest = text[at:] if at >= 0 else tail + " " + rest
+            buffer = rest
+        return [clean_for_speech(x) for x in done if clean_for_speech(x)]
+
+    for piece in pieces:
+        buffer += piece
+        for sentence in ready(False):
+            if words >= limit and words >= 10:
+                box["more"] = True
+                return
+            words += len(sentence.split())
+            box["spoken"].append(sentence)
+            yield sentence
+    for sentence in ready(True):
+        if words >= limit and words >= 10:
+            box["more"] = True
+            return
+        words += len(sentence.split())
+        box["spoken"].append(sentence)
+        yield sentence
+
+
 def think_into(history, reply):
     """Run think() in a thread and keep its answer or error for the main loop."""
     try:
@@ -1152,6 +1361,9 @@ THINKING = [
     ("Oh!", "cheerful"),
     ("Mmm...", "friendly"),
     ("Ah!", "cheerful"),
+    ("Mm-hm!", "friendly"),
+    ("Okay!", "cheerful"),
+    ("Got it!", "friendly"),
 ]
 
 
@@ -1234,29 +1446,41 @@ def split_sentences(text):
     return out
 
 
-def speak(text, style="friendly"):
+def speak(text, style="friendly", stream=None, box=None):
     """Say text out loud, sentence by sentence: he starts talking while the next sentence is still being made.
 
-    A leading tag like [excited] picks the emotion; espeak is the offline fallback.
+    A leading tag like [excited] picks the emotion; espeak is the offline fallback. With stream (sentences
+    still arriving from his brain) and box (box["style"] set by the stream), he starts at the first sentence.
     """
-    LAST["said"], LAST["at"] = re.sub(r"^\s*\[[^\]]{1,20}\]\s*", "", text), time.time()
-    tag = re.match(r"\s*\[([^\]]{1,20})\]\s*", text)
-    if tag:
-        text = text[tag.end() :]
-        if tag.group(1).strip().lower() in STYLES:
-            style = tag.group(1).strip().lower()
-    text = re.sub(r"\s*\[[^\]]{1,20}\]\s*", " ", text).strip()  # no tag like [cheerful] or [oh wow!] is read out
-    sentences = split_sentences(text) or [text]
+    if stream is not None:
+        sentences = stream
+    else:
+        LAST["said"], LAST["at"] = re.sub(r"^\s*\[[^\]]{1,20}\]\s*", "", text), time.time()
+        tag = re.match(r"\s*\[([^\]]{1,20})\]\s*", text)
+        if tag:
+            text = text[tag.end() :]
+            if tag.group(1).strip().lower() in STYLES:
+                style = tag.group(1).strip().lower()
+        text = re.sub(r"\s*\[[^\]]{1,20}\]\s*", " ", text).strip()  # no tag is read out
+        sentences = split_sentences(text) or [text]
     with tempfile.TemporaryDirectory() as tmp:
         ready = queue.Queue()
 
         def make():
             for i, sentence in enumerate(sentences):
+                sentence = re.sub(r"\s*\[[^\]]{1,20}\]\s*", " ", sentence).strip()
+                if not sentence:
+                    continue
+                if box is not None:
+                    style_now = box.get("style", style)
+                    LAST["said"], LAST["at"] = " ".join(box.get("spoken", [])), time.time()
+                else:
+                    style_now = style
                 out = os.path.join(tmp, f"s{i}.wav")
                 try:
                     if os.getenv("VOICE_ENGINE", "neural") != "neural":
                         raise OSError("neural voice switched off")
-                    neural_voice(sentence, style, out)
+                    neural_voice(sentence, style_now, out)
                     cartoon(out, tmp)
                 except (urllib.error.URLError, OSError) as e:
                     if i == 0:
@@ -1265,7 +1489,14 @@ def speak(text, style="friendly"):
                 ready.put(out)
             ready.put(None)
 
-        threading.Thread(target=make, daemon=True).start()
+        def make_safely():
+            try:
+                make()
+            except Exception as e:  # the brain stream broke mid answer: stop after what was said
+                log("voice stream stopped:", e)
+                ready.put(None)
+
+        threading.Thread(target=make_safely, daemon=True).start()
         while True:
             out = ready.get()
             if out is None:
@@ -1509,23 +1740,70 @@ def start_phone_page():
 
 
 def answer_out_loud(question, history, thinking, last_sound, t_stt):
-    """Ask his brain, play a thinking sound while it works, then speak the answer. Returns the sound used."""
+    """Ask his brain and speak the answer. Returns the thinking sound used.
+
+    With STREAM_ANSWERS on (default) he says a quick "Mm-hm" or "Hmm..." at once and starts speaking the
+    first sentence while his brain is still writing the rest; off, he waits for the whole answer.
+    """
     history.append({"role": "user", "content": question})
     DIARY.write("heard", question)
     t1 = time.time()
+    extra = 20 if is_long(question) else 0
+    if os.getenv("STREAM_ANSWERS", "1") == "1":
+        pieces = queue.Queue()
+
+        def pump():
+            try:
+                for piece in think_stream(history):
+                    pieces.put(piece)
+            except Exception as e:  # handed to the speaker below, which falls back
+                pieces.put(e)
+            pieces.put(None)
+
+        threading.Thread(target=pump, daemon=True).start()
+        last_sound = acknowledge(thinking, last_sound)
+        box = {"style": "friendly", "spoken": [], "more": False, "first": None}
+
+        def from_queue():
+            while True:
+                piece = pieces.get()
+                if piece is None:
+                    return
+                if isinstance(piece, Exception):
+                    raise piece
+                if box["first"] is None and piece.strip():
+                    box["first"] = time.time() - t1
+                yield piece
+
+        t2 = time.time()
+        try:
+            speak(None, stream=speakable(from_queue(), box, extra), box=box)
+        except Exception as e:
+            log("streaming failed:", e)
+        if box["more"]:
+            speak("Want to hear more?", box.get("style", "friendly"))
+            box["spoken"].append("Want to hear more?")
+        if not box["spoken"]:  # nothing came through: answer the old way
+            log("no streamed answer, asking again without streaming")
+            answer = trim(think(history) or "[friendly] Hmm, I got a bit tangled up. Can you ask me again?", extra)
+            speak(answer)
+            box["spoken"] = [re.sub(r"^\s*\[[^\]]{1,20}\]\s*", "", answer)]
+        answer = " ".join(box["spoken"])
+        history.append({"role": "assistant", "content": answer})
+        DIARY.write("said", answer)
+        log("answer:", answer)
+        first = f"{box['first']:.1f}s" if box["first"] is not None else "n/a"
+        log(f"timing: ears to text {t_stt:.1f}s, first words {first}, whole answer {time.time() - t2:.1f}s")
+        return last_sound
     reply = {}
     brain = threading.Thread(target=think_into, args=(history, reply), daemon=True)
     brain.start()
-    # A short "Hmm..." while the brain works: most of the time, never the same one twice in a row.
-    if thinking and random.random() < 0.7:
-        choices = [t for t in thinking if t != last_sound] or thinking
-        last_sound = random.choice(choices)
-        play(last_sound)
+    last_sound = acknowledge(thinking, last_sound)
     brain.join()
     if "error" in reply:
         raise reply["error"]
     fallback = "[friendly] Hmm, I got a bit tangled up. Can you ask me again?"
-    answer = trim(reply["answer"] or fallback, extra=20 if is_long(question) else 0)
+    answer = trim(reply["answer"] or fallback, extra=extra)
     t_brain = time.time() - t1
     history.append({"role": "assistant", "content": answer})
     DIARY.write("said", re.sub(r"^\s*\[[^\]]{1,20}\]\s*", "", answer))
@@ -1533,6 +1811,15 @@ def answer_out_loud(question, history, thinking, last_sound, t_stt):
     t2 = time.time()
     speak(answer)
     log(f"timing: ears to text {t_stt:.1f}s, brain {t_brain:.1f}s, voice {time.time() - t2:.1f}s")
+    return last_sound
+
+
+def acknowledge(thinking, last_sound):
+    """A quick "Mm-hm", "Okay!" or "Hmm..." the moment someone stops talking, never the same twice in a row."""
+    if thinking and random.random() < float(os.getenv("THINKING_CHANCE", "0.85")):
+        choices = [t for t in thinking if t != last_sound] or thinking
+        last_sound = random.choice(choices)
+        play(last_sound)
     return last_sound
 
 
@@ -1545,7 +1832,8 @@ def main():
             sys.exit(f"missing {name} in the environment")
     learn_noise()  # before he listens or talks, while the room holds only his own fan
     ears, history, answered_at = Ears(), [], 0.0
-    follow_up = float(os.getenv("FOLLOW_UP_SECONDS", "20"))
+    follow_up = float(os.getenv("FOLLOW_UP_SECONDS", "45"))
+    in_chat = False
     log("listening for 'Duckomo'")
     thinking = make_thinking_sounds() if os.getenv("THINKING_SOUNDS", "1") == "1" else []
     last_sound = None
@@ -1585,12 +1873,17 @@ def main():
                 continue
             ears.empty = 0
             question = split_wake(heard)
+            if in_chat and time.time() - answered_at >= follow_up:
+                log("conversation ended (quiet), say his name to start again")
+                in_chat = False
             # Anything said within FOLLOW_UP_SECONDS after his last answer is a follow up, no wake word needed.
             spoke_at = time.time() - t_stt - len(pcm) / (RATE * 2)
             if question is None and spoke_at - answered_at < follow_up:
-                if re.sub(r"[^a-z' ]", "", heard.lower()).strip() in DISMISS:
+                if is_dismiss(heard):
                     log("heard:", heard, "| conversation ended")
-                    answered_at = 0.0
+                    answered_at, in_chat = 0.0, False
+                    ears.stop()
+                    speak(random.choice(GOODBYES))
                     continue
                 if len(re.findall(r"\w+", heard)) > 1 or re.sub(r"[^a-z]", "", heard.lower()) in SHORT_REPLIES:
                     question = heard
@@ -1621,6 +1914,9 @@ def main():
                 continue
             last_sound = answer_out_loud(question, history, thinking, last_sound, t_stt)
             answered_at = time.time()
+            if not in_chat:
+                log(f"conversation mode: no wake word needed for {follow_up:.0f}s after each answer")
+                in_chat = True
         except urllib.error.HTTPError as e:
             log("azure error", e.code, e.read()[:300].decode("utf-8", "replace"))
             time.sleep(3)
