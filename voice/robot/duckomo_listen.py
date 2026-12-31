@@ -26,6 +26,8 @@ environment (systemd EnvironmentFile=/opt/duckomo/voice/.env):
                        DIARY=0 turns it off. DIARY_RECENT and DIARY_MATCHES: lines he reads back (30 and 8)
   VOICE_COMMANDS       1 (default) lets spoken commands move him (sit, stand, look, nod, kick...); 0 turns them off
   NOISE_REDUCE, NOISE_AMOUNT, NOISE_SECONDS   learns his fan noise for 3 s at start up and subtracts it (1, 0.2, 3)
+  PHONE_PIN            set it (4+ characters) to turn on the phone page: http://<his WiFi address>:PHONE_PORT/?pin=...
+  PHONE_PORT           port of the phone page (default 8090)
   REPHRASE_WORDS       questions this long or longer get summed up in one sentence before the answer (default 25)
   WEB_SEARCH           1 (default) lets the brain search the web for current answers; 0 turns it off
   DUCK_CITY, DUCK_REGION, DUCK_COUNTRY, DUCK_TIMEZONE   his home, for local answers (optional)
@@ -33,6 +35,8 @@ environment (systemd EnvironmentFile=/opt/duckomo/voice/.env):
 """
 
 import array
+import hmac
+import http.server
 import io
 import json
 import math
@@ -48,6 +52,7 @@ import tempfile
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import wave
 from difflib import SequenceMatcher
@@ -1162,6 +1167,7 @@ def speak(text, style="friendly"):
 
     A leading tag like [excited] picks the emotion; espeak is the offline fallback.
     """
+    LAST["said"], LAST["at"] = re.sub(r"^\s*\[[^\]]{1,20}\]\s*", "", text), time.time()
     tag = re.match(r"\s*\[([^\]]{1,20})\]\s*", text)
     if tag:
         text = text[tag.end() :]
@@ -1281,6 +1287,183 @@ def play(out):
 # ---------------------------------------------------------------- main loop
 
 
+PHONE_QUEUE = queue.Queue()
+LAST = {"said": "", "at": 0.0}
+
+PHONE_PAGE = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Talk to Duckomo</title>
+<style>
+:root { color-scheme: dark; --teal: #0FA597; --deep: #0B7D73; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.4 system-ui, sans-serif; background: #0d1414; color: #e8f1f0; }
+main { max-width: 520px; margin: 0 auto; padding: 18px 16px 40px; }
+h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: .5px; }
+h1 span { color: var(--teal); }
+p.hint { margin: 0 0 14px; color: #9db3b0; font-size: 14px; }
+form { display: flex; gap: 8px; }
+input { flex: 1; min-width: 0; padding: 14px; font-size: 17px; border-radius: 12px; border: 1px solid #2b3d3b;
+  background: #142120; color: inherit; }
+button { border: 0; border-radius: 12px; padding: 14px 10px; font-size: 15px; font-weight: 600; color: #fff;
+  background: #1d2e2c; }
+button.send { background: var(--deep); padding: 14px 18px; }
+button.stop { background: #b3261e; grid-column: 1 / -1; font-size: 17px; }
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 16px; }
+.grid h2 { grid-column: 1 / -1; margin: 10px 0 0; font-size: 13px; color: #9db3b0; font-weight: 600;
+  text-transform: uppercase; letter-spacing: .8px; }
+#said { margin-top: 18px; padding: 14px; border-radius: 12px; background: #142120; min-height: 56px; }
+#said b { color: var(--teal); }
+#state { font-size: 13px; color: #9db3b0; margin-top: 6px; min-height: 18px; }
+</style></head><body><main>
+<h1><span>DUCKOMO</span>&trade;</h1>
+<p class="hint">Type, or tap the mic on your keyboard and speak. He answers out loud from his own speaker.</p>
+<form id="f"><input id="q" placeholder="Ask him anything" autocomplete="off" enterkeyhint="send">
+<button class="send">Send</button></form>
+<div id="state"></div>
+<div class="grid">
+<button class="stop" data-say="stop">STOP</button>
+<h2>Body</h2>
+<button data-say="stand up">Stand up</button><button data-say="sit down">Sit down</button>
+<button data-say="rest">Rest</button>
+<h2>Walk</h2>
+<button data-say="turn left">Turn left</button><button data-say="walk forward">Forward</button>
+<button data-say="turn right">Turn right</button>
+<button data-say="step left">Step left</button><button data-say="go back">Back</button>
+<button data-say="step right">Step right</button>
+<h2>Head and tricks</h2>
+<button data-say="look left">Look left</button><button data-say="look at me">Look at me</button>
+<button data-say="look right">Look right</button>
+<button data-say="nod">Nod</button><button data-say="shake your head">Shake</button>
+<button data-say="quack">Quack</button>
+<button data-say="kick left">Kick left</button><button data-say="peck">Peck</button>
+<button data-say="kick right">Kick right</button>
+</div>
+<div id="said">He said: <b id="last">nothing yet</b></div>
+</main><script>
+const pin = new URLSearchParams(location.search).get("pin") || "";
+const state = document.getElementById("state");
+async function say(text) {
+  if (!text.trim()) return;
+  state.textContent = "Sending: " + text;
+  try {
+    const r = await fetch("/say", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: text, pin: pin }) });
+    state.textContent = r.ok ? "He heard: " + text : "Not accepted (" + r.status + ")";
+  } catch (e) { state.textContent = "Cannot reach Duckomo on this WiFi"; }
+}
+document.getElementById("f").addEventListener("submit", e => {
+  e.preventDefault(); const q = document.getElementById("q"); say(q.value); q.value = "";
+});
+document.querySelectorAll("[data-say]").forEach(b => b.addEventListener("click", () => say(b.dataset.say)));
+async function poll() {
+  try {
+    const r = await fetch("/last?pin=" + encodeURIComponent(pin));
+    if (r.ok) { const j = await r.json(); if (j.said) document.getElementById("last").textContent = j.said; }
+  } catch (e) {}
+  setTimeout(poll, 1500);
+}
+poll();
+</script></body></html>
+"""
+
+
+class PhoneHandler(http.server.BaseHTTPRequestHandler):
+    """The phone page: type or dictate a question, or tap a move; the main loop answers out loud."""
+
+    def log_message(self, fmt, *args):
+        pass  # keep the journal for what he hears and says
+
+    def pin_ok(self, given):
+        return hmac.compare_digest(str(given or ""), os.getenv("PHONE_PIN", ""))
+
+    def reply(self, code, body, kind="application/json"):
+        data = body.encode("utf-8") if isinstance(body, str) else body
+        self.send_response(code)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        path, _, query = self.path.partition("?")
+        given = urllib.parse.parse_qs(query).get("pin", [""])[0]
+        if not self.pin_ok(given):
+            self.reply(403, "Add ?pin=YOUR_PIN to the address.", "text/plain; charset=utf-8")
+        elif path == "/":
+            self.reply(200, PHONE_PAGE, "text/html; charset=utf-8")
+        elif path == "/last":
+            self.reply(200, json.dumps({"said": LAST["said"], "at": LAST["at"]}))
+        else:
+            self.reply(404, "{}")
+
+    def do_POST(self):
+        if self.path != "/say":
+            self.reply(404, "{}")
+            return
+        try:
+            size = min(int(self.headers.get("Content-Length", "0")), 4096)
+            body = json.loads(self.rfile.read(size) or b"{}")
+        except ValueError:
+            self.reply(400, "{}")
+            return
+        if not self.pin_ok(body.get("pin")):
+            self.reply(403, "{}")
+            return
+        text = re.sub(r"\s+", " ", str(body.get("text", ""))).strip()[:300]
+        if not text:
+            self.reply(400, "{}")
+            return
+        if re.fullmatch(r"(?i)(stop|freeze|halt)[.!]?", text):
+            try:  # stop goes straight to his body, even in the middle of a walk
+                robot_call("robot.stop")
+            except RobotError as e:
+                log("phone stop failed:", e)
+            log("phone: stop (sent at once)")
+        PHONE_QUEUE.put(text)
+        self.reply(200, '{"ok": true}')
+
+
+def start_phone_page():
+    """Serve the phone page on the home WiFi when PHONE_PIN is set (4 or more characters)."""
+    if len(os.getenv("PHONE_PIN", "")) < 4:
+        return False
+    port = int(os.getenv("PHONE_PORT", "8090"))
+    server = http.server.ThreadingHTTPServer(("0.0.0.0", port), PhoneHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    log(f"phone page on port {port}: http://<his WiFi address>:{port}/?pin=...")
+    return True
+
+
+def answer_out_loud(question, history, thinking, last_sound, t_stt):
+    """Ask his brain, play a thinking sound while it works, then speak the answer. Returns the sound used."""
+    history.append({"role": "user", "content": question})
+    DIARY.write("heard", question)
+    t1 = time.time()
+    reply = {}
+    brain = threading.Thread(target=think_into, args=(history, reply), daemon=True)
+    brain.start()
+    # A short "Hmm..." while the brain works: most of the time, never the same one twice in a row.
+    if thinking and random.random() < 0.7:
+        choices = [t for t in thinking if t != last_sound] or thinking
+        last_sound = random.choice(choices)
+        play(last_sound)
+    brain.join()
+    if "error" in reply:
+        raise reply["error"]
+    fallback = "[friendly] Hmm, I got a bit tangled up. Can you ask me again?"
+    answer = trim(reply["answer"] or fallback, extra=20 if is_long(question) else 0)
+    t_brain = time.time() - t1
+    history.append({"role": "assistant", "content": answer})
+    DIARY.write("said", re.sub(r"^\s*\[[^\]]{1,20}\]\s*", "", answer))
+    log("answer:", answer)
+    t2 = time.time()
+    speak(answer)
+    log(f"timing: ears to text {t_stt:.1f}s, brain {t_brain:.1f}s, voice {time.time() - t2:.1f}s")
+    return last_sound
+
+
 def main():
     # His system clock zone is locked to another country, so use his home zone for logs and "what time is it".
     os.environ["TZ"] = os.getenv("DUCK_TIMEZONE", "America/Chicago")
@@ -1294,10 +1477,29 @@ def main():
     log("listening for 'Duckomo'")
     thinking = make_thinking_sounds() if os.getenv("THINKING_SOUNDS", "1") == "1" else []
     last_sound = None
+    phone = start_phone_page()
     speak("[cheerful] Quack! I am awake and listening.")
     while True:
         try:
-            pcm = ears.phrase()
+            pcm = ears.phrase(timeout=1.0) if phone else ears.phrase()
+            if pcm is None:  # nobody spoke: anything from the phone page?
+                try:
+                    question = PHONE_QUEUE.get_nowait()
+                except queue.Empty:
+                    continue
+                log("phone:", question)
+                ears.stop()
+                t_stt = 0.0
+                question = split_wake(question) or question
+                if body_command(question):
+                    answered_at = time.time()
+                    continue
+                if diary_command(question, history):
+                    answered_at = time.time()
+                    continue
+                last_sound = answer_out_loud(question, history, thinking, last_sound, t_stt)
+                answered_at = time.time()
+                continue
             t0 = time.time()
             heard = transcribe(pcm)
             t_stt = time.time() - t0
@@ -1345,29 +1547,7 @@ def main():
             if diary_command(question, history):
                 answered_at = time.time()
                 continue
-            history.append({"role": "user", "content": question})
-            DIARY.write("heard", question)
-            t1 = time.time()
-            reply = {}
-            brain = threading.Thread(target=think_into, args=(history, reply), daemon=True)
-            brain.start()
-            # A short "Hmm..." while the brain works: most of the time, never the same one twice in a row.
-            if thinking and random.random() < 0.7:
-                choices = [t for t in thinking if t != last_sound] or thinking
-                last_sound = random.choice(choices)
-                play(last_sound)
-            brain.join()
-            if "error" in reply:
-                raise reply["error"]
-            fallback = "[friendly] Hmm, I got a bit tangled up. Can you ask me again?"
-            answer = trim(reply["answer"] or fallback, extra=20 if is_long(question) else 0)
-            t_brain = time.time() - t1
-            history.append({"role": "assistant", "content": answer})
-            DIARY.write("said", re.sub(r"^\s*\[[^\]]{1,20}\]\s*", "", answer))
-            log("answer:", answer)
-            t2 = time.time()
-            speak(answer)
-            log(f"timing: ears to text {t_stt:.1f}s, brain {t_brain:.1f}s, voice {time.time() - t2:.1f}s")
+            last_sound = answer_out_loud(question, history, thinking, last_sound, t_stt)
             answered_at = time.time()
         except urllib.error.HTTPError as e:
             log("azure error", e.code, e.read()[:300].decode("utf-8", "replace"))
