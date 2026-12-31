@@ -880,6 +880,7 @@ def one_frame():
         return None
 
 
+NUMBER = (int, float)  # a tuple, not int | float: his Python 3.8 has no union types in isinstance
 JOINT_NAMES = [  # joint order on the wire, as in the simulator and the data contract
     "left hip yaw", "left hip roll", "left hip pitch", "left knee", "left ankle",
     "neck pitch", "head pitch", "head yaw", "head roll", "mouth",
@@ -902,7 +903,7 @@ def body_status():
     lines = []
     servos = find_key(frame, "servo_status")
     if isinstance(servos, list) and servos:
-        volts = [s.get("voltage") for s in servos if isinstance(s, dict) and isinstance(s.get("voltage"), (int, float))]
+        volts = [s.get("voltage") for s in servos if isinstance(s, dict) and isinstance(s.get("voltage"), NUMBER)]
         volts = [v for v in volts if 4.0 < v < 10.0]
         if volts:
             low = min(volts)
@@ -914,7 +915,7 @@ def body_status():
         temps = [
             (s.get("temperature"), JOINT_NAMES[i] if i < len(JOINT_NAMES) else f"joint {i}")
             for i, s in enumerate(servos)
-            if isinstance(s, dict) and isinstance(s.get("temperature"), (int, float)) and 0 < s["temperature"] < 150
+            if isinstance(s, dict) and isinstance(s.get("temperature"), NUMBER) and 0 < s["temperature"] < 150
         ]
         if temps:
             hot, where = max(temps)
@@ -928,7 +929,7 @@ def body_status():
     if find_key(frame, "limp"):
         lines.append("his motors are relaxed (resting)")
     loop = find_key(frame, "loop")
-    if isinstance(loop, dict) and isinstance(loop.get("hz"), (int, float)):
+    if isinstance(loop, dict) and isinstance(loop.get("hz"), NUMBER):
         lines.append(f"control loop: {loop['hz']:.0f} Hz")
     return "\n".join(lines) or None
 
