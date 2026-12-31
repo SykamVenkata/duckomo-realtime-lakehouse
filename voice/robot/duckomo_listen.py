@@ -582,8 +582,6 @@ CURRENT = re.compile(
     r"election|released?)\b",
     re.IGNORECASE,
 )
-
-
 ABOUT_HIM = re.compile(
     r"\b(talk|talked|talking|spoke|speak|chat|chatted|met|meet) (to|with)\b"
     r"|\b(have|did) you (done|do|learn|learned|learnt|been|seen|heard|remember|remembered|made|built)\b"
@@ -603,7 +601,7 @@ def needs_search(history):
         return False  # "can you hear me now" is about his ears, not the news
     if ABOUT_HIM.search(last):
         return False  # "did you talk to anyone today" is about him, not the news
-    if BODY_QUESTION.search(last):
+    if body_question(last):
         return False  # "how is your battery now" is read from his own sensors
     # "Yes" after "Want to hear more?" must look it up again, not make the rest up.
     said = [m["content"] for m in history if m.get("role") == "assistant"]
@@ -626,7 +624,7 @@ def brain_request(history):
     if re.search("[\u0c00-\u0c7f]", last):
         instructions += "\nThe question is in Telugu: answer only in Telugu, written in Telugu script."
     instructions += DIARY.recall(last)
-    if BODY_QUESTION.search(last):
+    if body_question(last):
         status = body_status()
         log("body status:", (status or "unreadable").replace("\n", "; "))
         instructions += (
@@ -634,6 +632,11 @@ def brain_request(history):
             + status
             if status
             else "\nYou tried to read your own sensors just now but could not; say so if asked about your body."
+        )
+    else:
+        instructions += (
+            "\nAny battery, temperature or motor numbers earlier in this chat are old readings. Never repeat them as "
+            "if they were current; if asked about your body, say you will check and ask them to ask again."
         )
     if is_long(last):
         instructions += (
@@ -969,9 +972,16 @@ JOINT_NAMES = [  # joint order on the wire, as in the simulator and the data con
 BODY_QUESTION = re.compile(
     r"\b(battery|charge|charged|charging|power|volt|voltage|energy|hot|warm|cool|temperature|temp|heat|"
     r"motor|motors|servo|servos|joint|joints|knee|ankle|hip|leg|legs|fallen|fall|standing|sitting|posture|"
-    r"tired|body|healthy|health|feel physically|how are your)\b",
+    r"tired|body|healthy|health|feel physically|how are your|degrees|degree|celsius|fahrenheit|fever|"
+    r"overheat|overheating|feel (?:hard|hut|hat|hurt)|feeling (?:hard|hut|hat|hurt))\b",
     re.IGNORECASE,
 )
+OUTSIDE = re.compile(r"\b(weather|outside|forecast|rain|raining|snow|sunny|humid|city|tomorrow|in [A-Z][a-z]+)\b")
+
+
+def body_question(text):
+    """About his own body, not the weather: "is it 80 degrees in Dallas?" still goes to the web."""
+    return bool(BODY_QUESTION.search(text)) and not OUTSIDE.search(text)
 
 
 def body_status():
