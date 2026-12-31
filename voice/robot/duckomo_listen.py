@@ -180,6 +180,44 @@ DISMISS = {
     "thanks duckomo",
     "thank you duckomo",
 }
+DISMISS_WORDS = {
+    "thanks",
+    "thank",
+    "you",
+    "bye",
+    "goodbye",
+    "ok",
+    "okay",
+    "duckomo",
+    "neema",
+    "buddy",
+    "see",
+    "later",
+    "good",
+    "night",
+    "that's",
+    "all",
+    "it",
+    "for",
+    "now",
+    "not",
+    "never",
+    "mind",
+    "nevermind",
+    "so",
+    "much",
+}
+
+
+def is_dismiss(heard):
+    """True for "Thanks, bye.", "thank you so much" or "bye Neema": only goodbye words, with a thanks or bye."""
+    words = re.sub(r"[^a-z' ]", " ", heard.lower()).split()
+    if " ".join(words) in DISMISS:
+        return True
+    goodbye = {"thanks", "thank", "bye", "goodbye", "night", "later", "that's"}
+    return bool(words) and len(words) <= 6 and set(words) <= DISMISS_WORDS and bool(goodbye & set(words))
+
+
 # What he says when someone ends the chat, so it feels like a real goodbye.
 GOODBYES = [
     "[cheerful] Okay! Say my name anytime.",
@@ -285,7 +323,13 @@ def learn_noise():
     seconds = os.getenv("NOISE_SECONDS", "3")
     record = ["arecord", "-q", "-D", DEVICE, "-f", "S16_LE", "-r", str(RATE), "-c", "1", "-d", seconds, wav]
     try:
-        if subprocess.run(record, stderr=subprocess.DEVNULL, timeout=15).returncode == 0:
+        for _ in range(3):  # right after a restart the old process may still hold the mic for a moment
+            done = subprocess.run(record, stderr=subprocess.PIPE, timeout=15)
+            if done.returncode == 0:
+                break
+            log("noise recording failed, trying again:", done.stderr.decode("utf-8", "replace").strip()[:120])
+            time.sleep(1.5)
+        if done.returncode == 0:
             subprocess.run(["sox", "-q", wav, "-n", "noiseprof", NOISE_PROFILE], stderr=subprocess.DEVNULL, timeout=15)
     except (OSError, subprocess.TimeoutExpired) as e:
         log("noise not learned:", e)
@@ -996,7 +1040,7 @@ def move(text, todo):
         else:  # resting, limp or unknown: power up and let the policy bring him up
             todo.append(lambda: robot_call("robot.enable", {"on": True}))
         return "[excited] Standing up!"
-    if is_(r"sit down|sit|take a seat|have a seat"):
+    if is_(r"sit down|sit|take a seat|have a seat|get down|sit please|sitting down"):
         policy, limp = posture()
         log("posture:", policy, "limp" if limp else "")
         if policy == "sit" and not limp:
@@ -1031,7 +1075,7 @@ def move(text, todo):
         return "[hopeful] I have not learned to roll yet. Want to see a kick instead?"
     walk = is_(
         r"(walk|go|move|come) (forward|ahead|straight|back|backward|backwards)"
-        r"|(turn|spin) (left|right|around)|(step|walk|move) (left|right)|come here"
+        r"|(turn|spin) (left|right|around|drive)|(step|walk|move) (left|right)|come here"
     )
     if walk:
         return walk_by_voice(walk.group(0), todo)
@@ -1052,11 +1096,13 @@ WALK = {  # what each phrase drives: forward m/s, left m/s, turn rad/s (left pos
 
 def walk_by_voice(phrase, todo):
     """Drive robot.move for a few seconds, then stop. Speeds stay slow (WALK_SCALE scales them)."""
+    phrase = re.sub(r"[^a-z ]", " ", phrase.lower())  # "turn left." without his name keeps the full stop
+    phrase = re.sub(r"^(?:please |can you |could you |hey )+", "", " ".join(phrase.split()))
     words = phrase.split()
-    if phrase == "come here":
+    if phrase.endswith("come here"):
         kind = "come here"
     elif words[0] in ("turn", "spin"):
-        kind = "turn " + words[-1]
+        kind = "turn " + ("right" if words[-1] == "drive" else words[-1])  # "turn drive" is a misheard "turn right"
     elif words[-1] in ("left", "right"):
         kind = "step " + words[-1]
     elif words[-1].startswith("back"):
@@ -1822,7 +1868,7 @@ def main():
             # Anything said within FOLLOW_UP_SECONDS after his last answer is a follow up, no wake word needed.
             spoke_at = time.time() - t_stt - len(pcm) / (RATE * 2)
             if question is None and spoke_at - answered_at < follow_up:
-                if re.sub(r"[^a-z' ]", "", heard.lower()).strip() in DISMISS:
+                if is_dismiss(heard):
                     log("heard:", heard, "| conversation ended")
                     answered_at, in_chat = 0.0, False
                     ears.stop()
