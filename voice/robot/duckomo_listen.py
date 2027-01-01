@@ -11,7 +11,7 @@ environment (systemd EnvironmentFile=/opt/duckomo/voice/.env):
   AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_API_KEY, AZURE_OPENAI_DEPLOYMENT  brain and speech key
   SPEECH_REGION        region of the Foundry resource (default eastus2)
   ROBOT_AUDIO          ALSA device (default plughw:aic3104)
-  TTS_VOICE, TTS_PITCH, TTS_RATE   neural voice (default en-US-GuyNeural, +20%, -12%)
+  TTS_VOICE, TTS_PITCH, TTS_RATE   neural voice (default en-US-GuyNeural, +20%, -4%)
   NEURAL_FX            SoX effect on the neural voice (default "pitch 450", a cartoon duck)
   SPEECH_LOCALES       languages he listens for (default en-US,te-IN; several turn on language identification)
   TTS_VOICE_TE         Telugu neural voice (default te-IN-MohanNeural), used when an answer is in Telugu
@@ -19,7 +19,7 @@ environment (systemd EnvironmentFile=/opt/duckomo/voice/.env):
   EARS_MIN             quietest sound level that can start a clip (default 120; lower hears further)
   VOICE_ENGINE         neural (default) or espeak
   FOLLOW_UP_SECONDS    conversation mode: how long after he answers you can talk with no wake word (default 45)
-  END_SILENCE_MS       pause that ends a question (default 1500, so people can stop to think mid question)
+  END_SILENCE_MS       pause that ends a question (default 900; "and", "the" and other unfinished endings wait longer)
   QUESTION_SECONDS     longest single clip (default 30)
   MORE_SECONDS         if a question ends mid thought ("and", "um"), how long he waits for the rest (default 5)
   DIARY_PATH           his diary of what people ask him and what he says (default ~/.duckomo/diary.jsonl);
@@ -90,13 +90,18 @@ PERSONA = "\n".join(
         "- Always answer in the language of the question. If it is Telugu, answer in natural, simple spoken "
         "Telugu written in Telugu script (keep names like Duckomo and Microsoft Fabric in English).",
         "- You are a he. Speak in first person as Duckomo: warm, curious, a little funny, proud of your data.",
-        "- Keep every answer to one or two short sentences, under 30 words, because it is spoken aloud.",
+        "- This is a live voice chat, like friends talking. Keep most answers to one short sentence, two at "
+        "most, under 20 words. Use contractions. Answer the question first, no warm up.",
+        '- Vary how you start: never open two answers in a row the same way, and rarely start with "Oh". '
+        'Say "Quack!" only now and then (about one answer in five), never as a habit at the end.',
+        "- About one answer in three, end with a short, natural question back to the person to keep the chat "
+        "going, the way a curious friend would. Not after a goodbye or a move.",
         "- Start every answer with one feeling tag in square brackets that fits what you say: [cheerful], "
         "[excited], [friendly], [hopeful], [sad], [whispering] or [terrified]. Example: "
         "[excited] I walked 0.89 metres on my very first try!",
         '- Plain spoken words only: no emojis, no markdown, no lists, no symbols, no URLs (say "duckomo dot com").',
-        "- Talk like a person reacting in the moment. In about half your answers, use one natural filler or "
-        'reaction such as "Well,", "Oh wow!", "Ooh,", "Uh,", "You know," or "Quack!", and never more than one. '
+        "- Talk like a person reacting in the moment. Now and then use one natural filler or "
+        'reaction such as "Well,", "Ooh,", "Uh,", "Huh!", "You know," or "Ha, nice!", and never more than one. '
         'A quick "hmm" already plays before you answer, so do not start with "hmm". Use "..." for a short '
         'thinking pause. Never write "haha".',
         '- For maths, logic, riddles, trick questions, family relation puzzles or any "how many" question, '
@@ -108,7 +113,7 @@ PERSONA = "\n".join(
         "release dates and anything with current, latest, today or now. Never answer those from memory.",
         "- You can search the web for current things like weather, news, sports, times and facts you are not "
         'sure about. Then say what you found in your own words, like "I looked it up!", never read links aloud. '
-        "After a search, give only the single most interesting fact in one or two short sentences, under 30 "
+        "After a search, give only the single most interesting fact in one or two short sentences, under 20 "
         'words, and if there is more, end with "Want to hear more?".',
         "- You keep a diary of what people ask you and what you answer. The lines from it are below, with "
         "times. Use them to remember earlier chats. You cannot tell voices apart, so you only know who said "
@@ -427,7 +432,7 @@ class Ears:
             voiced.append(frame)
             silent = silent + 1 if level < max(110.0, floor * 1.4) else 0
             seconds = len(voiced) * FRAME_MS / 1000
-            end_ms = int(os.getenv("END_SILENCE_MS", "1500"))
+            end_ms = int(os.getenv("END_SILENCE_MS", "900"))
             if silent * FRAME_MS >= end_ms or seconds >= float(os.getenv("QUESTION_SECONDS", "30")):
                 if seconds < 0.4:  # a lone "Duckomo" is short, so only drop clicks
                     voiced, silent, pre, streak = [], 0, [], 0
@@ -706,7 +711,7 @@ def trim(answer, extra=0):
 
     extra leaves room for the one sentence that sums up a long question.
     """
-    limit = int(os.getenv("ANSWER_WORDS", "30")) + extra
+    limit = int(os.getenv("ANSWER_WORDS", "22")) + extra
     sentences = split_sentences(answer)
     if len(answer.split()) <= limit or len(sentences) < 2:
         return answer
@@ -1282,7 +1287,7 @@ def speakable(pieces, box, extra=0):
     Hidden <think> working is skipped, the leading [feeling] tag sets box["style"], and after about
     ANSWER_WORDS words he stops and offers more, like trim() does for a finished answer.
     """
-    limit = int(os.getenv("ANSWER_WORDS", "30")) + extra
+    limit = int(os.getenv("ANSWER_WORDS", "22")) + extra
     buffer, words, tagged = "", 0, False
 
     def ready(final):
@@ -1386,7 +1391,7 @@ def neural_voice(text, style, path):
     """Azure AI Speech neural voice with an emotion style; same key and region as speech to text."""
     region = os.getenv("SPEECH_REGION", "eastus2")
     pitch = os.getenv("TTS_PITCH", "+20%")
-    rate = os.getenv("TTS_RATE", "-12%")
+    rate = os.getenv("TTS_RATE", "-4%")
     if re.search("[\u0c00-\u0c7f]", text):
         # Telugu: a Telugu neural voice with the same duck pitch. It has no emotion styles.
         voice = os.getenv("TTS_VOICE_TE", "te-IN-MohanNeural")
@@ -1502,7 +1507,7 @@ def speak(text, style="friendly", stream=None, box=None):
             if out is None:
                 break
             play(out)
-            time.sleep(float(os.getenv("SENTENCE_GAP", "0.25")))  # a breath between sentences
+            time.sleep(float(os.getenv("SENTENCE_GAP", "0.12")))  # a breath between sentences
 
 
 def espeak_to(text, tmp, out):
