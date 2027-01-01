@@ -18,6 +18,7 @@ environment (systemd EnvironmentFile=/opt/duckomo/voice/.env):
   BEAK, BEAK_MAX, BEAK_DELAY   beak moves while he talks (1, opens up to 0.7, starts 0.35 s in)
   EARS_MIN             quietest sound level that can start a clip (default 120; lower hears further)
   VOICE_ENGINE         neural (default) or espeak
+  FOLLOW_UP_MIN_CONFIDENCE  in conversation mode, clips speech to text is less sure of are ignored (0.15)
   FOLLOW_UP_SECONDS    conversation mode: how long after he answers you can talk with no wake word (default 45)
   END_SILENCE_MS       pause that ends a question (default 900; "and", "the" and other unfinished endings wait longer)
   QUESTION_SECONDS     longest single clip (default 30)
@@ -507,6 +508,9 @@ def transcribe_one(pcm, locale):
     return text, (sum(scores) / len(scores) if scores else 0.0)
 
 
+HEARD = {"confidence": 1.0}  # how sure speech to text was about the last clip (0 to 1)
+
+
 def transcribe(pcm):
     """Hear the clip in each language of SPEECH_LOCALES at the same time and keep the most confident one.
 
@@ -547,6 +551,7 @@ def transcribe(pcm):
                 continue
         if score > best_score:
             best, best_score = text, score
+    HEARD["confidence"] = max(best_score, 0.0)
     if len(heard) > 1:
         log("languages:", ", ".join(f"{k} {v[1]:.2f} {v[0]!r}" for k, v in heard.items()))
     return best
@@ -1889,6 +1894,10 @@ def main():
                     answered_at, in_chat = 0.0, False
                     ears.stop()
                     speak(random.choice(GOODBYES))
+                    continue
+                sure = HEARD["confidence"] >= float(os.getenv("FOLLOW_UP_MIN_CONFIDENCE", "0.15"))
+                if not sure:  # "Bhagavad Ghaziabad" at 0.10: a garbled clip, not a question
+                    log("heard:", heard, f"| too unsure ({HEARD['confidence']:.2f}), ignored in conversation mode")
                     continue
                 if len(re.findall(r"\w+", heard)) > 1 or re.sub(r"[^a-z]", "", heard.lower()) in SHORT_REPLIES:
                     question = heard
