@@ -2,12 +2,24 @@
  "channel": "UCYi-wWy34wNPwgPDG8qZdRA",
  "videos": [
   {
+   "id": "_X7Qj3fZjsc",
+   "title": "This robot duck now speaks: his 2027 resolution | Hiwonder WonderDuck, AI, Microsoft Fabric",
+   "url": "https://www.youtube.com/shorts/_X7Qj3fZjsc",
+   "short": true,
+   "published": "2027-01-01T22:20:21+00:00",
+   "views": 5,
+   "thumb": "https://i.ytimg.com/vi/_X7Qj3fZjsc/hqdefault.jpg",
+   "tags": [
+    "pipeline"
+   ]
+  },
+  {
    "id": "ETiaQqdVgzM",
    "title": "My robot duck kept falling but never gave up | Hiwonder WonderDuck",
    "url": "https://www.youtube.com/shorts/ETiaQqdVgzM",
    "short": true,
    "published": "2026-12-26T17:07:29+00:00",
-   "views": 89,
+   "views": 90,
    "thumb": "https://i.ytimg.com/vi/ETiaQqdVgzM/hqdefault.jpg",
    "tags": [
     "real",
@@ -20,7 +32,7 @@
    "url": "https://www.youtube.com/shorts/lEJFXlyeFak",
    "short": true,
    "published": "2026-12-22T07:06:43+00:00",
-   "views": 1000,
+   "views": 1008,
    "thumb": "https://i.ytimg.com/vi/lEJFXlyeFak/hqdefault.jpg",
    "tags": [
     "real",
