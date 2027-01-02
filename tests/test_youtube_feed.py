@@ -65,7 +65,6 @@ def test_download_gives_up_on_404(monkeypatch):
     import urllib.error
 
     import pytest
-
     import youtube_feed as yf
 
     def fake_urlopen(req, timeout=20):
