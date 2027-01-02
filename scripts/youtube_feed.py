@@ -14,6 +14,8 @@ import json
 import os
 import re
 import sys
+import time
+import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 
@@ -58,6 +60,22 @@ def parse(xml_text):
     return videos
 
 
+def download(url, tries=4, wait=10.0, sleep=time.sleep):
+    """Read the feed, trying again when YouTube briefly refuses (it sometimes answers 503 to CI servers)."""
+    for attempt in range(1, tries + 1):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (duckomo.com video list)"})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                return r.read().decode("utf-8")
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            code = getattr(e, "code", None)
+            if attempt == tries or (code is not None and code < 500 and code != 429):
+                raise
+            sys.stderr.write(f"[videos] try {attempt} failed ({e}), trying again in {wait * attempt:.0f}s\n")
+            sleep(wait * attempt)
+    raise RuntimeError("unreachable")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="YouTube channel feed to videos.json")
     ap.add_argument("--channel", default="UCYi-wWy34wNPwgPDG8qZdRA")
@@ -70,8 +88,7 @@ def main(argv=None):
                 xml_text = f.read()
         else:
             url = f"https://www.youtube.com/feeds/videos.xml?channel_id={args.channel}"
-            with urllib.request.urlopen(url, timeout=20) as r:
-                xml_text = r.read().decode("utf-8")
+            xml_text = download(url)
         videos = parse(xml_text)
     except Exception as e:  # noqa: BLE001 - keep the previous file when the feed is down
         sys.stderr.write(f"[videos] feed not read: {e}\n")

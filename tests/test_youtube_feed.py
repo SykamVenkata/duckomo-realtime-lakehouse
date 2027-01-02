@@ -40,3 +40,37 @@ def test_main_writes_file_and_survives_bad_feed(tmp_path):
     bad.write_text("not xml", encoding="utf-8")
     assert main(["--feed-file", str(bad), "--out", str(out)]) == 0
     assert len(json.loads(out.read_text(encoding="utf-8"))["videos"]) == 2  # previous file kept
+
+
+def test_download_retries_on_503_then_succeeds(monkeypatch):
+    import io
+    import urllib.error
+
+    import youtube_feed as yf
+
+    calls = []
+
+    def fake_urlopen(req, timeout=20):
+        calls.append(1)
+        if len(calls) < 3:
+            raise urllib.error.HTTPError(req.full_url, 503, "Service Unavailable", None, None)
+        return io.BytesIO(b"<feed/>")
+
+    monkeypatch.setattr(yf.urllib.request, "urlopen", fake_urlopen)
+    assert yf.download("https://example.invalid/feed", sleep=lambda s: None) == "<feed/>"
+    assert len(calls) == 3
+
+
+def test_download_gives_up_on_404(monkeypatch):
+    import urllib.error
+
+    import pytest
+
+    import youtube_feed as yf
+
+    def fake_urlopen(req, timeout=20):
+        raise urllib.error.HTTPError(req.full_url, 404, "Not Found", None, None)
+
+    monkeypatch.setattr(yf.urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(urllib.error.HTTPError):
+        yf.download("https://example.invalid/feed", sleep=lambda s: None)
