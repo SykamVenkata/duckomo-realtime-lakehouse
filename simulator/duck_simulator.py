@@ -77,6 +77,87 @@ def quat_from_euler(roll, pitch, yaw):
     ]
 
 
+STRIDE_HZ = 1.5  # one full stride (a left step and a right step) per cycle
+STANCE_FRACTION = 0.6  # share of the stride each foot is on the ground; both feet down twice per stride
+GAIT_RAMP_S = 0.4  # seconds to blend from standing into a full stride and back
+TRUNK_ROLL_AMPLITUDE = 0.06  # radians, the trunk sways over the foot that is on the ground
+TRUNK_PITCH_AMPLITUDE = 0.012  # radians, the trunk nods once per step
+TURN_HIP_YAW = 0.15  # radians, hip yaw offset while turning
+WALK_CROUCH = (0.15, 0.3, 0.15)  # radians of hip flexion, knee bend and ankle flexion held while walking
+
+
+def leg_pose(u):
+    """Leg joint angles (hip yaw, hip roll, hip pitch, knee, ankle) at stride fraction u in [0, 1).
+
+    Stance runs from u = 0 to STANCE_FRACTION: the foot is planted, the hip extends from flexed
+    (negative, leg forward) to extended (positive, leg behind) and the knee gives a little under
+    the load. Swing runs from STANCE_FRACTION to 1: the hip flexes to bring the leg forward, the
+    knee folds to lift the foot and the ankle lifts the toe. Every joint is continuous at both
+    phase boundaries, so a walk has no jumps in position.
+    """
+    a_yaw, a_roll, a_hip, a_knee, a_ankle = LEG_AMPLITUDE
+    if u < STANCE_FRACTION:
+        s = u / STANCE_FRACTION
+        hip = -a_hip * math.cos(math.pi * s)
+        knee = 0.2 * a_knee * math.sin(math.pi * s)
+    else:
+        s = (u - STANCE_FRACTION) / (1.0 - STANCE_FRACTION)
+        hip = a_hip * math.cos(math.pi * s)
+        knee = a_knee * math.sin(math.pi * s)
+    ankle = -a_ankle * knee / a_knee
+    roll = a_roll * math.sin(2 * math.pi * u)
+    yaw = a_yaw * math.sin(2 * math.pi * u)
+    # Walk in a slight crouch; hip and ankle share the knee bend so the foot stays level.
+    hip -= WALK_CROUCH[0]
+    knee += WALK_CROUCH[1]
+    ankle -= WALK_CROUCH[2]
+    return [yaw, roll, hip, knee, ankle]
+
+
+class GaitCycle:
+    """Periodic walking pattern for both legs and the matching trunk motion.
+
+    The phase only advances while the duck steps, so a walk that stops and starts again picks up
+    where it left off instead of jumping. The left leg runs at the phase and the right leg half a
+    stride later, so the two legs alternate and never swing together. The weight blends the
+    pattern in and out over GAIT_RAMP_S, so starting and stopping are smooth too.
+    """
+
+    def __init__(self):
+        self.phase = 0.0  # stride fraction of the left leg, in [0, 1)
+        self.weight = 0.0  # 0 standing still, 1 full stride
+
+    def advance(self, dt, stepping):
+        step = dt / GAIT_RAMP_S
+        self.weight = min(1.0, self.weight + step) if stepping else max(0.0, self.weight - step)
+        if self.weight > 0.0:
+            self.phase = (self.phase + STRIDE_HZ * dt) % 1.0
+
+    def stop(self):
+        """Drop the pattern at once, as when the duck falls and the policy goes limp."""
+        self.weight = 0.0
+
+    def leg_targets(self):
+        """Ten leg targets: the left leg then the right leg, in wire order."""
+        left = leg_pose(self.phase)
+        right = leg_pose((self.phase + 0.5) % 1.0)
+        return [self.weight * v for v in left + right]
+
+    def trunk(self):
+        """Trunk roll and pitch offsets (radians) and their rates (radians per second).
+
+        Roll follows the left hip roll: the trunk sways over each stance foot once per stride.
+        Pitch nods twice per stride, once per step, at the double support moments.
+        """
+        w = 2 * math.pi * self.phase
+        omega = 2 * math.pi * STRIDE_HZ
+        roll = self.weight * TRUNK_ROLL_AMPLITUDE * math.sin(w)
+        pitch = self.weight * TRUNK_PITCH_AMPLITUDE * math.cos(2 * w)
+        roll_rate = self.weight * TRUNK_ROLL_AMPLITUDE * omega * math.cos(w)
+        pitch_rate = -self.weight * TRUNK_PITCH_AMPLITUDE * 2 * omega * math.sin(2 * w)
+        return roll, pitch, roll_rate, pitch_rate
+
+
 class WonderDuckSim:
     def __init__(self, seed=None, fault_rate=0.002):
         self.rng = random.Random(seed)
@@ -88,6 +169,7 @@ class WonderDuckSim:
         self.temps = [31.0 + self.rng.uniform(-1, 1) for _ in range(NUM_JOINTS)]
         self.wear = [1.0] * NUM_JOINTS
         self.wear[JOINT_NAMES.index("left_knee")] = 3.5  # a worn servo that runs hot
+        self.gait = GaitCycle()
         self.prev_positions = [0.0] * NUM_JOINTS
         self.missed = 0
         self.x = self.y = self.yaw = 0.0
@@ -101,19 +183,20 @@ class WonderDuckSim:
                 return nxt
         return self.state
 
-    def _targets(self):
-        phase = self.t * 2 * math.pi * 1.5  # 1.5 Hz step cycle
+    def _targets(self, dt):
+        if self.state == "fallen":
+            self.gait.stop()  # policy goes limp-ish
+        else:
+            self.gait.advance(dt, stepping=self.state in ("walking", "turning"))
+        gait = self.gait.leg_targets()
         targets = [0.0] * NUM_JOINTS
-        for side, joints in ((0.0, LEFT_LEG), (math.pi, RIGHT_LEG)):
+        for side, joints in ((0, LEFT_LEG), (5, RIGHT_LEG)):
             for k, j in enumerate(joints):
-                if self.state in ("walking", "turning"):
-                    targets[j] = LEG_AMPLITUDE[k] * math.sin(phase + side)
-                    if self.state == "turning" and k == 0:
-                        targets[j] += 0.15
+                targets[j] = gait[side + k]
+                if self.state == "turning" and k == 0:
+                    targets[j] += TURN_HIP_YAW
                 elif self.state == "sitting":
-                    targets[j] = SIT_POSE[k]
-                elif self.state == "fallen":
-                    targets[j] = 0.0  # policy goes limp-ish
+                    targets[j] += SIT_POSE[k]
         for j in HEAD:
             targets[j] = 0.25 * math.sin(self.t * 0.5 + j) if self.state != "fallen" else 0.0
         return targets
@@ -122,7 +205,7 @@ class WonderDuckSim:
         self.t += dt
         self.state = self._next_state()
         moving = self.state in ("walking", "turning", "recovering")
-        targets = self._targets()
+        targets = self._targets(dt)
 
         # Measured positions track the targets with a little error; a fallen robot flails.
         if self.state == "fallen":
@@ -162,8 +245,8 @@ class WonderDuckSim:
             self.roll = math.copysign(self.rng.uniform(1.2, 1.57), self.roll or 1.0)
             self.pitch = self.rng.uniform(-0.4, 0.4)
         else:
-            sway = 0.06 if moving else 0.008
-            self.roll = sway * math.sin(self.t * 2 * math.pi * 1.5) + self.rng.gauss(0, 0.004)
+            # The gait sets the stepping sway; standing still keeps a small postural wobble.
+            self.roll = self.gait.trunk()[0] + 0.008 * math.sin(self.t * 2 * math.pi * 0.3) + self.rng.gauss(0, 0.004)
             self.pitch = (0.03 if self.state == "walking" else 0.0) + self.rng.gauss(0, 0.005)
 
         # Commands and odometry.
@@ -173,9 +256,12 @@ class WonderDuckSim:
         self.x += vx * math.cos(self.yaw) * dt
         self.y += vx * math.sin(self.yaw) * dt
 
+        # The trunk nods with each step on top of the lean set above; the gyro sees both gait rates.
+        _, gait_pitch, gait_roll_rate, gait_pitch_rate = self.gait.trunk()
+        self.pitch += gait_pitch
         gyro = [
-            round(self.rng.gauss(0, 0.02), 4),
-            round(self.rng.gauss(0, 0.02), 4),
+            round(gait_roll_rate + self.rng.gauss(0, 0.02), 4),
+            round(gait_pitch_rate + self.rng.gauss(0, 0.02), 4),
             round(vyaw + self.rng.gauss(0, 0.01), 4),
         ]
         quat = [round(v, 5) for v in quat_from_euler(self.roll, self.pitch, self.yaw)]
