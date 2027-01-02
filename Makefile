@@ -6,10 +6,11 @@ PYTHON ?= python3
 VENV := .venv
 PY := $(VENV)/bin/python
 
-# Simulator defaults for `make sim`; override like: make sim SIM_COUNT=600 SIM_SEED=7
+# Simulator defaults for `make sim`; override like: make sim SIM_COUNT=600 SIM_SEED=7 SIM_SCENARIO=fall
 SIM_COUNT ?= 50
 SIM_SEED ?= 42
 SIM_FAULT_RATE ?= 0.002
+SIM_SCENARIO ?= mixed
 
 # UAT run settings for `make uat`; the uat workflow defaults to 36000 frames with Spark on.
 # UAT_SPARK=true needs Java and: .venv/bin/pip install -r qa/requirements-uat.txt
@@ -57,7 +58,7 @@ test:
 check: lint test
 
 sim:
-	$(PY) simulator/duck_simulator.py --seed $(SIM_SEED) --count $(SIM_COUNT) --fault-rate $(SIM_FAULT_RATE) --no-realtime \
+	$(PY) simulator/duck_simulator.py --seed $(SIM_SEED) --count $(SIM_COUNT) --fault-rate $(SIM_FAULT_RATE) --scenario $(SIM_SCENARIO) --no-realtime \
 		| $(PY) edge/edge_publisher.py --sink stdout --source duck_simulator
 
 uat:

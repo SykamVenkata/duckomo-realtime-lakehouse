@@ -16,6 +16,18 @@ simulator from the real robot:
 The simulator also injects the problems real hardware produces (missing IMU block,
 impossible servo readings, repeated frames, truncated lines) so the pipeline has
 something to handle.
+
+Scenarios (--scenario) pin the duck to one situation so a Gold alert or a dashboard tile
+can be shown on demand, and the same --seed gives the same frames every run:
+
+    mixed          random walk between idle, walking, turning, sitting and falls (default)
+    idle           standing still
+    walk           walking straight ahead
+    turn           turning on the spot while stepping
+    slope          walking up a slope: trunk pitched forward and heavier leg loads
+    fall           a fixed cycle of walking, falling, recovering and standing (FALL_DETECTED)
+    low_battery    walking on a nearly flat battery that drains fast (LOW_VOLTAGE)
+    overheat_knee  walking with a hot, worn left knee (SERVO_OVERHEAT)
 """
 
 import argparse
@@ -64,6 +76,31 @@ STATES = {
 }
 
 
+SCENARIOS = ("mixed", "idle", "walk", "turn", "slope", "fall", "low_battery", "overheat_knee")
+
+# State the duck is held in for each fixed scenario. "mixed" uses the STATES chain and "fall" the cycle below.
+SCENARIO_STATE = {
+    "idle": "idle",
+    "walk": "walking",
+    "turn": "turning",
+    "slope": "walking",
+    "low_battery": "walking",
+    "overheat_knee": "walking",
+}
+
+# The fall scenario repeats this cycle: (state, seconds).
+FALL_CYCLE = (("walking", 5.0), ("fallen", 2.0), ("recovering", 2.0), ("idle", 1.0))
+
+SLOPE_PITCH_RAD = 0.15  # about 8.6 degrees, nose up the hill
+SLOPE_LOAD_FACTOR = 1.4  # legs work harder going uphill
+
+LOW_BATTERY_START_V = 7.3  # a little above the 7.0 V warning level
+LOW_BATTERY_DRAIN_FACTOR = 10.0  # drains ten times faster than normal so the warning comes within a minute
+LOW_BATTERY_FLOOR_V = 6.4  # 2S LiPo cut off; in this scenario the battery is not swapped
+
+OVERHEAT_KNEE_START_C = 58.0  # left knee starts hot and crosses 65 C after about half a minute of walking
+
+
 def quat_from_euler(roll, pitch, yaw):
     """Scalar first quaternion [w, x, y, z] from roll, pitch, yaw in radians."""
     cr, sr = math.cos(roll / 2), math.sin(roll / 2)
@@ -78,10 +115,13 @@ def quat_from_euler(roll, pitch, yaw):
 
 
 class WonderDuckSim:
-    def __init__(self, seed=None, fault_rate=0.002):
+    def __init__(self, seed=None, fault_rate=0.002, scenario="mixed"):
+        if scenario not in SCENARIOS:
+            raise ValueError(f"unknown scenario {scenario!r}, choose one of {', '.join(SCENARIOS)}")
         self.rng = random.Random(seed)
         self.fault_rate = fault_rate
-        self.state = "idle"
+        self.scenario = scenario
+        self.state = SCENARIO_STATE.get(scenario, "idle")
         self.t = 0.0
         self.t0_ns = time.monotonic_ns()
         self.battery_v = 8.4  # 2S LiPo, full
@@ -92,8 +132,25 @@ class WonderDuckSim:
         self.missed = 0
         self.x = self.y = self.yaw = 0.0
         self.roll = self.pitch = 0.0
+        if scenario == "low_battery":
+            self.battery_v = LOW_BATTERY_START_V
+        if scenario == "overheat_knee":
+            self.temps[JOINT_NAMES.index("left_knee")] = OVERHEAT_KNEE_START_C
 
     def _next_state(self):
+        if self.scenario == "mixed":
+            return self._next_mixed_state()
+        if self.scenario == "fall":
+            # Rounded so float drift in the summed clock cannot shift a state change by a tick.
+            cycle_t = round(self.t, 6) % sum(seconds for _, seconds in FALL_CYCLE)
+            for state, seconds in FALL_CYCLE:
+                if cycle_t < seconds:
+                    return state
+                cycle_t -= seconds
+            return FALL_CYCLE[-1][0]
+        return SCENARIO_STATE[self.scenario]
+
+    def _next_mixed_state(self):
         r, acc = self.rng.random(), 0.0
         for nxt, p in STATES[self.state].items():
             acc += p
@@ -136,11 +193,16 @@ class WonderDuckSim:
         servo_status, currents = [], []
         # Roughly 40 minutes of walking from full (8.4 V) to the 7.0 V warning level.
         # Below 6.8 V the simulated battery is swapped for a charged one, like you would do on the bench.
-        self.battery_v -= (0.0006 if moving else 0.00015) * dt
-        if self.battery_v < 6.8:
-            self.battery_v = 8.4
+        drain = (0.0006 if moving else 0.00015) * dt
+        if self.scenario == "low_battery":
+            self.battery_v = max(LOW_BATTERY_FLOOR_V, self.battery_v - drain * LOW_BATTERY_DRAIN_FACTOR)
+        else:
+            self.battery_v -= drain
+            if self.battery_v < 6.8:
+                self.battery_v = 8.4
+        load_gain = (70 if moving else 20) * (SLOPE_LOAD_FACTOR if self.scenario == "slope" else 1.0)
         for j in range(NUM_JOINTS):
-            load = min(100.0, abs(positions[j]) / 1.6 * (70 if moving else 20) + self.rng.gauss(0, 2))
+            load = min(100.0, abs(positions[j]) / 1.6 * load_gain + self.rng.gauss(0, 2))
             load = math.copysign(abs(load), velocities[j] if velocities[j] else 1.0)
             heat = abs(load) / 100.0 * 0.15 * self.wear[j]
             self.temps[j] += (heat - (self.temps[j] - 30.0) * 0.002) * dt * 10
@@ -165,6 +227,8 @@ class WonderDuckSim:
             sway = 0.06 if moving else 0.008
             self.roll = sway * math.sin(self.t * 2 * math.pi * 1.5) + self.rng.gauss(0, 0.004)
             self.pitch = (0.03 if self.state == "walking" else 0.0) + self.rng.gauss(0, 0.005)
+            if self.scenario == "slope":
+                self.pitch += SLOPE_PITCH_RAD
 
         # Commands and odometry.
         vx = 0.12 if self.state == "walking" else (0.04 if self.state == "turning" else 0.0)
@@ -237,6 +301,12 @@ def main():
     p.add_argument("--seed", type=int, default=None)
     p.add_argument("--fault-rate", type=float, default=0.002)
     p.add_argument(
+        "--scenario",
+        choices=SCENARIOS,
+        default="mixed",
+        help="hold the duck in one situation (see the module docstring); mixed is the random default",
+    )
+    p.add_argument(
         "--realtime",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -244,7 +314,7 @@ def main():
     )
     args = p.parse_args()
 
-    sim = WonderDuckSim(seed=args.seed, fault_rate=args.fault_rate)
+    sim = WonderDuckSim(seed=args.seed, fault_rate=args.fault_rate, scenario=args.scenario)
     dt = 1.0 / args.hz
     sent = 0
     try:
