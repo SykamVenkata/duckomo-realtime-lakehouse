@@ -1,15 +1,15 @@
 {
- "updated": "2027-01-02T04:39:40Z",
+ "updated": "2027-01-02T11:25:30Z",
  "source": "simulated",
  "note": "Hourly seeded simulator run through the Bronze, Silver and Gold code. Telemetry is simulated until the real robot streams.",
  "run": {
   "ok": true,
-  "url": "https://github.com/SykamVenkata/duckomo-realtime-lakehouse/actions/runs/53249271835",
-  "seed": 65,
+  "url": "https://github.com/SykamVenkata/duckomo-realtime-lakehouse/actions/runs/53290573100",
+  "seed": 66,
   "frames": 36000,
   "sim_minutes": 60.0,
-  "elapsed_s": 28.6,
-  "frames_per_s": 1259,
+  "elapsed_s": 25.3,
+  "frames_per_s": 1423,
   "gates_passed": 8,
   "gates_total": 8,
   "gates": [
@@ -48,47 +48,47 @@
   ]
  },
  "quality": {
-  "bronze_lines": 36377,
-  "clean_frames": 35312,
-  "pass_rate": 97.07,
-  "flagged": 1065,
-  "repeated": 377,
+  "bronze_lines": 36370,
+  "clean_frames": 35286,
+  "pass_rate": 97.02,
+  "flagged": 1084,
+  "repeated": 370,
   "contract_violations": 0,
   "seq_gaps": 0,
   "issues": {
-   "servo_temp_out_of_range": 372,
-   "unparseable": 368,
-   "imu_missing": 325
+   "servo_temp_out_of_range": 387,
+   "unparseable": 354,
+   "imu_missing": 343
   }
  },
  "silver": {
   "rows": 36000,
-  "duplicates_removed": 377,
-  "valid_rows": 35312,
-  "servo_rows": 539763,
-  "walks": 91,
-  "walks_with_falls": 63,
-  "avg_walk_s": 29.5,
-  "longest_walk_s": 171.2,
+  "duplicates_removed": 370,
+  "valid_rows": 35286,
+  "servo_rows": 539853,
+  "walks": 86,
+  "walks_with_falls": 55,
+  "avg_walk_s": 30.9,
+  "longest_walk_s": 146.6,
   "alerts": {
-   "FALL_DETECTED": 515,
-   "SERVO_OVERHEAT": 3632,
-   "LOW_VOLTAGE": 3481
+   "FALL_DETECTED": 552,
+   "SERVO_OVERHEAT": 6021,
+   "LOW_VOLTAGE": 2588
   }
  },
  "telemetry": {
-  "frames": 34935,
-  "min_supply_v": 6.85,
-  "max_servo_c": 70,
+  "frames": 34916,
+  "min_supply_v": 6.87,
+  "max_servo_c": 71,
   "max_tilt_deg": 89.9,
-  "falls": 114,
-  "missed_ticks": 382,
+  "falls": 111,
+  "missed_ticks": 363,
   "avg_loop_hz": 49.7,
-  "distance_m": 225.7
+  "distance_m": 217.4
  },
  "engineering": {
-  "merged_prs_7d": 22,
-  "merged_prs_total": 64,
+  "merged_prs_7d": 23,
+  "merged_prs_total": 65,
   "open_prs": 4,
   "stars": 2,
   "latest_release": {
@@ -97,16 +97,16 @@
    "url": "https://github.com/SykamVenkata/duckomo-realtime-lakehouse/releases/tag/v0.2.0"
   },
   "last_commit": {
-   "sha": "03f00cd",
-   "date": "2027-01-01T23:34:02Z",
-   "message": "Voice: ignore very unsure clips in conversation mode (#77)",
-   "url": "https://github.com/SykamVenkata/duckomo-realtime-lakehouse/commit/03f00cd4f8f2d855e6d36a41249c035ad3614cde"
+   "sha": "8ffdc45",
+   "date": "2027-01-02T04:45:11Z",
+   "message": "Site video list: retry the YouTube feed when it is briefly unavailable (#78)",
+   "url": "https://github.com/SykamVenkata/duckomo-realtime-lakehouse/commit/8ffdc452f6a9087f36e964e2afe635a5f2adff31"
   },
   "main_checks": {
    "passed": 4,
    "total": 4
   },
-  "tests": 92
+  "tests": 94
  },
  "history_summary": {
   "runs": 48,
